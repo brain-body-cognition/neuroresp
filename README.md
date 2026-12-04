@@ -96,9 +96,28 @@ neuroresp meg demo/ecg.npz --source ecg --out demo/meg
 
 See [Simulation Model](docs/simulation.md) for how the lung core and sensor adapters work, and [Usage](docs/usage.md#simulate-coupled-multi-sensor-breathing) for mechanics presets, real-airflow replay, and additional failure-mode examples.
 
+---
+
+## Simulate lung mechanics and coupled sensors (`neuroresp simulate`)
+
+Clinical physiology engines (Pulse, BioGears) target heavy C++ ventilator modelling, while psychophysiology libraries generate simple periodic waves without lung mechanics, chest-wall hysteresis, or scanner artefacts. In roughly 200 ms of pure NumPy and SciPy, `neuroresp simulate` drives a quiet-rest nonlinear Rohrer–RC lung (with optional two-unit ventilation heterogeneity) and a volume-conserving Konno–Mead chest wall to emit **12 coupled recordings from one ground truth**: calibrated airflow, nasal pressure, dead-space CO₂ capnography (square wave at rest, rising shark-fin under airway narrowing), sleep thermistor, paired chest and abdomen RIP, clipped AC belt, thoracic impedance, ECG and finger PPG on a shared RSA and Mayer-wave beat clock, MEG head coils, sub-TR and volume MRI shifts, and delayed cortical BOLD CO₂ waves.
+
+**[Try the interactive 3D breathing simulator in your browser →](https://shanelindsay.github.io/explainers/breathing-simulator/)**
+
 [![Interactive 3D respiratory mechanics and multi-sensor simulator](https://raw.githubusercontent.com/shanelindsay/neuroresp/main/docs/figures/readme_simulator_live.gif)](https://shanelindsay.github.io/explainers/breathing-simulator/)
 
-*Interactive browser version: [try the live breathing simulator](https://shanelindsay.github.io/explainers/breathing-simulator/) (13 rest, airway-narrowing, and sleep presets with interactive 3D anatomy, paired RIP, capnography, ECG, PPG, MEG, and fMRI).*
+*Live browser port of `simulate_respiration` with interactive 3D anatomy, 2D cutaway, and bell-jar views across 13 rest, airway-narrowing, stiff-lung, and sleep presets (including Cheyne–Stokes central apnoea and 180° paradoxical obstructive sleep apnoea). Every view exports the exact matching Python call.*
+
+```sh
+# Resting airway narrowing with shark-fin capnography and paired ribcage/abdomen RIP
+neuroresp simulate --out demo-narrow --preset moderate_bronchoconstriction --duration-s 90 \
+  --sigh-times 25 --belt-clip-quantile 0.92
+
+# Obstructive sleep apnoea (closed airway, 180-degree paradoxical chest-abdomen effort, arousal gasps)
+neuroresp simulate --out demo-osa --preset obstructive_apnoea --duration-s 90
+```
+
+You can also pass any recorded calibrated spirometry trace straight through the Konno–Mead chest-wall split and all 12 sensor adapters in Python using `simulate_sensors_from_flow(flow_l_s, fs)`. See [Simulation Model](docs/simulation.md) for the physics, equations, and comparison with 30 real quiet-rest adults.
 
 ---
 
