@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuroresp"
+version = "0.1.0"
+description = "Open-source Python toolkit for measuring and modelling human breathing in neuroimaging and physiology"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Shane Lindsay" }]
+keywords = ["respiration", "breathing", "fMRI", "MEG", "EEG", "RETROICOR", "tedana", "BIDS", "neuroimaging", "psychophysiology"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "nibabel>=5.0",
+  "pandas>=2.0",
+  "matplotlib>=3.8",
+]
+
+[project.urls]
+Homepage = "https://github.com/shanelindsay/neuroresp"
+Repository = "https://github.com/shanelindsay/neuroresp"
+Issues = "https://github.com/shanelindsay/neuroresp/issues"
+Documentation = "https://github.com/shanelindsay/neuroresp/blob/main/docs/index.md"
+
+[project.optional-dependencies]
+meg = ["mne>=1.6"]
+dev = ["pytest>=8.0", "ruff>=0.5"]
+
+[project.scripts]
+neuroresp = "neuroresp.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["realdata: integration checks using locally staged human recordings"]

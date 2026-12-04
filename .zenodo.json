@@ -1,0 +1,14 @@
+{
+  "title": "neuroresp",
+  "upload_type": "software",
+  "description": "Open-source Python toolkit for measuring and modelling human breathing in neuroimaging and physiology.",
+  "creators": [
+    {
+      "name": "Lindsay, Shane",
+      "affiliation": "University of Hull"
+    }
+  ],
+  "license": "mit",
+  "access_right": "open",
+  "keywords": ["respiration", "breathing", "fMRI", "MEG", "EEG", "RETROICOR", "tedana", "BIDS", "psychophysiology"]
+}

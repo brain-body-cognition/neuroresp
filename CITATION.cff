@@ -1,0 +1,12 @@
+cff-version: "1.2.0"
+message: "Please cite neuroresp when using the software in research."
+type: software
+title: neuroresp
+version: "0.1.0"
+authors:
+  - family-names: Lindsay
+    given-names: Shane
+    affiliation: University of Hull
+abstract: "Python software for recovering, cleaning, and modelling human breathing across fMRI, multi-echo fMRI, respiratory belts, direct airway recordings, ECG, and MEG head-position coils."
+license: MIT
+repository-code: "https://github.com/shanelindsay/neuroresp"

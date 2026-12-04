@@ -1,0 +1,21 @@
+site_name: neuroresp
+site_description: Open-source Python toolkit for measuring and modelling human breathing in neuroimaging and physiology
+repo_url: https://github.com/shanelindsay/neuroresp
+theme:
+  name: material
+  logo: assets/logo.png
+  palette:
+    - scheme: default
+      primary: teal
+      accent: cyan
+nav:
+  - Overview: index.md
+  - Installation: installation.md
+  - Scientific Approach: approach.md
+  - Simulation Model: simulation.md
+  - Comparisons & Tradeoffs: comparisons.md
+  - Applications: applications.md
+  - Usage (CLI & Python API): usage.md
+  - Tutorials: tutorials/index.md
+  - Outputs & Quality Control: outputs.md
+  - FAQ & Troubleshooting: faq.md
