@@ -34,6 +34,8 @@ Two waveform engines and two external entry points feed this shared sensor layer
 - **`mechanics` engine:** Drives a mechanical lung and a two-compartment chest wall with smooth inspiratory muscle effort, producing asymmetric flow, passive elastic recoil, dynamic hyperinflation, and ribcage-abdomen phase lag.
 - **External drive (`solve_lung_mechanics`):** Accepts any custom or learned inspiratory effort curve directly, bypassing the built-in quiet-rest drive generator.
 - **Real-airflow replay (`simulate_sensors_from_flow`):** Takes a recorded calibrated spirometry trace, removes slow baseline drift if requested, and passes it through the chest-wall split and sensor adapters.
+- **Uncertainty-band sensor-array replay (`replay_sensor_array`):** Anchors the latent breath trajectory to a recorded airflow, belt, dual-RIP, capnogram, or ECG signal and projects physiological and hardware coupling uncertainty across unobserved sensors as 90% credible bands (`sim/replay.py`).
+- **Two-pool CO₂ and BOLD kinetics (`simulate_two_pool_co2`):** Couples a fast alveolar compartment and larger venous/tissue CO₂ buffer to airway flow beyond anatomical dead space, emitting continuous arterial PaCO₂ and delayed arterial-CO₂ cortical BOLD (`sim/gas.py`).
 
 ---
 

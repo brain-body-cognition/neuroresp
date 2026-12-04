@@ -311,3 +311,87 @@ def test_fuse_cli_blocks_output_into_input_directory(tmp_path):
     with pytest.raises(ValueError, match="overwrite an input file"):
         cli_run([str(belt_dir), str(mri_dir), "--out", str(belt_dir), "--no-plot"])
     assert json.loads((belt_dir / "summary.json").read_text()) == {"original": True}
+
+
+def test_fuse_waveforms_belt_b0_and_ecg_precision_weighting():
+    from neuroresp import fuse_waveforms, respiration_from_ecg, simulate_respiration
+
+    sim = simulate_respiration(
+        duration_s=90.0, fs=50.0, ecg_fs=500.0, model="mechanics", preset="quiet_rest",
+        rate_bpm=14.0, rate_sd_bpm=0.6, vt_l=0.50, vt_cv=0.10,
+        sigh_times_s=(25.0, 62.0), belt_clip_quantile=0.86,
+        mri_tr_s=1.5, mri_shots_per_tr=8, rsa_amp_bpm=4.0, noise_level=0.01, seed=3,
+    )
+    t = sim["time_s"]
+    true_vol = sim["rip_volume"]
+    clip_mask = sim["belt_clip_mask"]
+    assert clip_mask.sum() > 50
+
+    # 1. Clipped belt + MRI B0 rescues saturated peaks while keeping clean flanks intact.
+    b0_res = fuse_waveforms(t, sim["ac_belt"], clip_mask, (sim["mri_subtr_time_s"], sim["mri_subtr_pe_mm"]))
+    assert b0_res["rescued_fraction"] == pytest.approx(clip_mask.mean())
+    assert b0_res["aux_corr"]["aux"] > 0.85
+    far_clean = (~clip_mask) & (b0_res["fused_sd"] == 0.0)
+    assert far_clean.sum() > 200
+    np.testing.assert_array_equal(b0_res["fused"][far_clean], sim["ac_belt"][far_clean])
+    assert np.mean(b0_res["fused_sd"][clip_mask]) > np.mean(b0_res["fused_sd"][~clip_mask])
+    assert np.all(b0_res["fused_p05"] <= b0_res["fused"])
+    assert np.all(b0_res["fused"] <= b0_res["fused_p95"])
+
+    # 2. Joint Belt + MRI B0 + ECG combines by inverse variance and rejects a corrupted channel.
+    ecg_r = respiration_from_ecg(sim["ecg"], sim["ecg_fs"])
+    t_ecg = np.arange(len(ecg_r["wave"]), dtype=float) * (90.0 / len(ecg_r["wave"]))
+    rng = np.random.default_rng(9)
+    noise_only = rng.standard_normal(len(t_ecg))
+    joint = fuse_waveforms(
+        t, sim["ac_belt"], clip_mask,
+        {"mri": (sim["mri_subtr_time_s"], sim["mri_subtr_pe_mm"]),
+         "ecg": (t_ecg, ecg_r["wave"]),
+         "bad": (t_ecg, noise_only)},
+        n_draws=10, seed=1,
+    )
+    assert joint["aux_weights"]["bad"] == 0.0
+    assert joint["aux_weights"]["mri"] > 0.0 and joint["aux_weights"]["ecg"] > 0.0
+    assert joint["aux_weights"]["mri"] + joint["aux_weights"]["ecg"] == pytest.approx(1.0)
+    assert joint["draws"].shape == (10, len(t))
+    # Combined precision gives strictly tighter uncertainty over clipped peaks than MRI alone.
+    assert np.mean(joint["fused_sd"][clip_mask]) < np.mean(b0_res["fused_sd"][clip_mask])
+    # Rescued waveform recovers correlation with unclipped lung volume inside clipped peaks.
+    r_clipped = float(np.corrcoef(true_vol, sim["ac_belt"])[0, 1])
+    r_joint = float(np.corrcoef(true_vol, joint["fused"])[0, 1])
+    assert r_joint > r_clipped
+
+
+def test_fuse_cli_writes_fused_respiration_with_optional_ecg(tmp_path):
+    from neuroresp.breaths import COLUMNS
+    from neuroresp.fuse import cli_run
+
+    t = np.arange(0.0, 60.0, 0.1)
+    true_wave = np.sin(2.0 * np.pi * 0.22 * t)
+    rail = 0.70
+    clipped = np.minimum(true_wave, rail)
+    bad = true_wave >= rail
+
+    belt_dir, mri_dir, ecg_dir, out_dir = (tmp_path / k for k in ("belt", "mri", "ecg", "fused"))
+    for d in (belt_dir, mri_dir, ecg_dir):
+        d.mkdir()
+    pd.DataFrame(columns=COLUMNS).to_csv(belt_dir / "breaths.tsv", sep="\t", index=False)
+    pd.DataFrame(columns=COLUMNS).to_csv(mri_dir / "breaths.tsv", sep="\t", index=False)
+    pd.DataFrame({"time_s": t, "respiration_mm": clipped, "rail_clipped": bad.astype(int)}).to_csv(
+        belt_dir / "respiration.csv", index=False,
+    )
+    pd.DataFrame({"time_s": t[::2], "respiration_mm": -1.5 * true_wave[::2]}).to_csv(
+        mri_dir / "respiration.csv", index=False,
+    )
+    pd.DataFrame({"time_s": t[::2], "respiration_mm": 0.8 * true_wave[::2]}).to_csv(
+        ecg_dir / "respiration.csv", index=False,
+    )
+
+    assert cli_run([str(belt_dir), str(mri_dir), "--ecg", str(ecg_dir), "--out", str(out_dir), "--no-plot"]) == 0
+    fused_csv = pd.read_csv(out_dir / "fused_respiration.csv")
+    assert {"time_s", "respiration_mm", "respiration_sd", "p05", "p95", "belt_bad"}.issubset(fused_csv)
+    assert float(np.corrcoef(fused_csv["respiration_mm"], true_wave)[0, 1]) > 0.99
+    summary = json.loads((out_dir / "summary.json").read_text())
+    assert summary["waveform_rescue"]["rescued_fraction"] > 0.15
+    assert summary["waveform_rescue"]["aux_weights"]["mri"] > 0.0
+    assert summary["waveform_rescue"]["aux_weights"]["ecg"] > 0.0

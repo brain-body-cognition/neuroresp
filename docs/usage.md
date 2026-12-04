@@ -86,6 +86,15 @@ replayed = simulate_sensors_from_flow(
 )
 ```
 
+To project any single recorded sensor (`airflow`, `belt`, `dual_rip`, `capnogram`, or `ecg`) across the coupled sensor array with honest 5th–95th percentile uncertainty bands—or compute two-pool alveolar/blood CO₂ kinetics and arterial-CO₂ cortical BOLD directly from airflow:
+
+```python
+from neuroresp import replay_sensor_array, simulate_two_pool_co2
+
+array = replay_sensor_array(belt_signal, fs=50.0, source="belt", n_draws=50)
+gas = simulate_two_pool_co2(flow_l_s, fs=100.0)
+```
+
 ---
 
 ## Extract breathing from raw fMRI
@@ -237,11 +246,23 @@ neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method bandstop --
 
 ### Hybrid belt and MRI cycle fusion
 
-Keeps clean belt cycles (excluding cycles touching flagged samples and their immediate neighbours within a bout) and fills uncovered stretches with complete MRI cycles from the same run, starting a new segment at every sensor switch or gap greater than 0.20 s. Fused coverage measures the union of retained cycle intervals on the acquisition clock, separately from either source’s coverage.
+Keeps clean belt cycles (excluding cycles touching flagged samples and their immediate neighbours within a bout) and fills uncovered stretches with complete MRI cycles from the same run, starting a new segment at every sensor switch or gap greater than 0.20 s. When source `respiration.csv` traces are present, `neuroresp fuse` also writes a continuous precision-weighted rescued waveform (`fused_respiration.csv`) with pointwise 90% credible bands across clipped or dropped belt stretches. Pass `--ecg` (a `neuroresp meg` output directory or respiration CSV) to combine belt, MRI B0, and ECG together.
 
 ```sh
 neuroresp fuse derivatives/neuroresp/sub-01/belt derivatives/neuroresp/sub-01/rest \
+  --ecg derivatives/neuroresp/sub-01/meg \
   --out derivatives/neuroresp/sub-01/fused
+```
+
+In Python, call `fuse_waveforms` directly to repair clipped or dropped belt stretches using MRI B0, ECG, or both together:
+
+```python
+from neuroresp import fuse_waveforms
+
+rescued = fuse_waveforms(
+    belt_time_s, belt_signal, clip_mask,
+    {"mri": (mri_time_s, mri_pe_mm), "ecg": (ecg_time_s, ecg_wave)},
+)
 ```
 
 ---

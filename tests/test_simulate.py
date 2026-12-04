@@ -393,7 +393,7 @@ def test_mechanics_core_has_no_neuroimaging_imports_and_accepts_external_drive()
 
     assert solve_lung_mechanics is legacy_solve
     sim_dir = Path(__file__).resolve().parents[1] / "src" / "neuroresp" / "sim"
-    for mod_name in ("presets.py", "mechanics.py", "drive.py", "sensors.py", "api.py"):
+    for mod_name in ("presets.py", "mechanics.py", "drive.py", "sensors.py", "api.py", "gas.py", "replay.py"):
         tree = ast.parse((sim_dir / mod_name).read_text())
         imported = {
             alias.name.split(".")[0]
@@ -766,3 +766,64 @@ def test_calibrated_sensor_defaults():
     np.testing.assert_array_equal(capnogram_from_flow(flow, 100), capnogram_from_flow(flow, 100, mixing_tau_s=.20))
     ripple = thoracic_impedance_from_chest(np.zeros_like(time), time, [1.0])
     assert ripple.min() == pytest.approx(-.025)
+
+
+def test_two_pool_co2_sigh_and_rapid_shallow_cancellation():
+    from neuroresp import simulate_two_pool_co2
+
+    # 1. A sigh causes a transient arterial PaCO2 dip and delayed cortical BOLD dip.
+    s_base = simulate_respiration(duration_s=90, fs=50, rate_bpm=14, rate_sd_bpm=0, vt_l=0.50,
+                                  vt_cv=0, noise_level=0, preset="quiet_rest", seed=1)
+    s_sigh = simulate_respiration(duration_s=90, fs=50, rate_bpm=14, rate_sd_bpm=0, vt_l=0.50,
+                                  vt_cv=0, sigh_times_s=(30,), sigh_scale=2.2,
+                                  noise_level=0, preset="quiet_rest", seed=1)
+    g_base = simulate_two_pool_co2(s_base["flow_l_s"], s_base["fs"])
+    g_sigh = simulate_two_pool_co2(s_sigh["flow_l_s"], s_sigh["fs"], vco2_l_min=g_base["vco2_l_min"])
+    dco2 = g_sigh["paco2_mmhg"] - g_base["paco2_mmhg"]
+    dbold = g_sigh["bold_co2_pct"] - g_base["bold_co2_pct"]
+    win_co2 = (g_sigh["time_s"] >= 32) & (g_sigh["time_s"] <= 48)
+    win_bold = (g_sigh["time_s"] >= 36) & (g_sigh["time_s"] <= 56)
+    assert float(np.min(dco2[win_co2])) < -0.4
+    assert float(np.min(dbold[win_bold])) < -0.15
+    # Delayed BOLD trough lags the arterial CO2 trough.
+    t_co2 = float(g_sigh["time_s"][win_co2][int(np.argmin(dco2[win_co2]))])
+    t_bold = float(g_sigh["time_s"][win_bold][int(np.argmin(dbold[win_bold]))])
+    assert t_bold > t_co2 + 2.0
+
+    # 2. Faster + shallower breathing preserves alveolar CO2 far better than faster + fixed VT.
+    s_fast_fixed = simulate_respiration(duration_s=90, fs=50, rate_bpm=17, rate_sd_bpm=0, vt_l=0.50,
+                                        vt_cv=0, noise_level=0, preset="quiet_rest", seed=1)
+    s_fast_shallow = simulate_respiration(duration_s=90, fs=50, rate_bpm=17, rate_sd_bpm=0, vt_l=0.43,
+                                          vt_cv=0, noise_level=0, preset="quiet_rest", seed=1)
+    g_ff = simulate_two_pool_co2(s_fast_fixed["flow_l_s"], 50, vco2_l_min=g_base["vco2_l_min"])
+    g_fs = simulate_two_pool_co2(s_fast_shallow["flow_l_s"], 50, vco2_l_min=g_base["vco2_l_min"])
+    assert abs(float(g_fs["paco2_mmhg"][-1]) - 40.0) < abs(float(g_ff["paco2_mmhg"][-1]) - 40.0)
+
+
+def test_replay_sensor_array_sources_and_uncertainty_bands():
+    from neuroresp import replay_sensor_array
+
+    sim = simulate_respiration(
+        duration_s=60, fs=50, ecg_fs=500, model="mechanics", preset="quiet_rest",
+        rate_bpm=14, rate_sd_bpm=0.5, vt_l=0.50, vt_cv=0.08,
+        capno_delay_s=0.0, noise_level=0.01, seed=2,
+    )
+    out_af = replay_sensor_array(sim["flow_l_s"], sim["fs"], source="airflow", n_draws=16, seed=1)
+    out_belt = replay_sensor_array(sim["ac_belt"], sim["fs"], source="belt", n_draws=16, seed=1)
+    out_dual = replay_sensor_array(sim["rip_chest_volume"], sim["fs"], source="dual_rip",
+                                   second_signal=sim["rip_abdomen_volume"], n_draws=16, seed=1)
+    out_cap = replay_sensor_array(sim["capnogram_mmhg"], sim["fs"], source="capnogram", n_draws=16, seed=1)
+    out_ecg = replay_sensor_array(sim["ecg"], sim["ecg_fs"], source="ecg", n_draws=12, seed=1)
+
+    for out in (out_af, out_belt, out_dual, out_cap, out_ecg):
+        for key in ("flow_l_s", "volume_l", "capnogram_mmhg", "paco2_mmhg", "mri_b0_mm", "bold_co2_pct"):
+            env = out[key]
+            assert np.all(env["p05"] <= env["median"] + 1e-12)
+            assert np.all(env["median"] <= env["p95"] + 1e-12)
+    # Calibrated airflow pins volume tightly, whereas an uncalibrated belt keeps wide absolute volume bands.
+    w_af = float(np.mean(out_af["volume_l"]["p95"] - out_af["volume_l"]["p05"]))
+    w_belt = float(np.mean(out_belt["volume_l"]["p95"] - out_belt["volume_l"]["p05"]))
+    assert w_af < 1e-6 and w_belt > 0.15
+    # Dual RIP tracks true airflow more tightly than single belt or ECG alone.
+    r_dual = float(np.corrcoef(sim["flow_l_s"], out_dual["flow_l_s"]["median"])[0, 1])
+    assert r_dual > 0.90

@@ -1,13 +1,15 @@
-"""Combine complete belt and MRI breath cycles measured on a common clock."""
+"""Combine belt, MRI, and ECG breath cycles or continuous waveforms on a common clock."""
 
 from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import signal
 
 from .breaths import COLUMNS, summarize_respiration
 
@@ -155,8 +157,210 @@ def clipping_bias(features, clean, *, recovered=None) -> dict:
 
     eligible = mean(np.ones(len(x), bool))
     hybrid = clean | recovered
-    return dict(clean_fraction=float(clean.mean()), hybrid_fraction=float(hybrid.mean()),
-                clean_shift=mean(clean) - eligible, hybrid_shift=mean(hybrid) - eligible)
+    return {"clean_fraction": float(clean.mean()), "hybrid_fraction": float(hybrid.mean()),
+            "clean_shift": mean(clean) - eligible, "hybrid_shift": mean(hybrid) - eligible}
+
+
+def _normalize_aux_traces(aux_traces) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    if isinstance(aux_traces, Mapping):
+        items = list(aux_traces.items())
+    elif isinstance(aux_traces, tuple) and len(aux_traces) == 2:
+        items = [("aux", aux_traces)]
+    else:
+        raise ValueError("aux_traces must be a (time_s, signal) tuple or a mapping of name -> (time_s, signal)")
+    out: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for name, pair in items:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            raise ValueError(f"Auxiliary trace {name!r} must be a (time_s, signal) pair")
+        t_a = np.asarray(pair[0], dtype=float)
+        y_a = np.asarray(pair[1], dtype=float)
+        if t_a.ndim != 1 or y_a.ndim != 1 or len(t_a) != len(y_a) or len(t_a) < 4:
+            raise ValueError(f"Auxiliary trace {name!r} requires matching 1D arrays with at least 4 samples")
+        if not np.isfinite(t_a).all() or np.any(np.diff(t_a) <= 0.0):
+            raise ValueError(f"Auxiliary trace {name!r} time_s must be finite and strictly increasing")
+        out[str(name)] = (t_a, y_a)
+    return out
+
+
+def _best_lag_and_fit(
+    t_belt: np.ndarray,
+    y_belt: np.ndarray,
+    clean_mask: np.ndarray,
+    t_aux: np.ndarray,
+    y_aux: np.ndarray,
+    max_lag_s: float,
+) -> tuple[float, float, float, np.ndarray, np.ndarray] | None:
+    """Find optimal clock/physiological lag and linear map from aux onto clean belt flanks."""
+    finite_a = np.isfinite(y_aux)
+    if finite_a.sum() < 8:
+        return None
+    ta_f, ya_f = t_aux[finite_a], y_aux[finite_a]
+    in_span = (t_belt >= ta_f[0]) & (t_belt <= ta_f[-1])
+    fit_mask = clean_mask & in_span
+    if fit_mask.sum() < 12 or np.std(y_belt[fit_mask]) < 1e-9:
+        return None
+
+    step_s = max(0.04, min(0.10, max_lag_s / 8.0)) if max_lag_s > 0.0 else 0.05
+    grid = np.arange(-max_lag_s, max_lag_s + 1e-9, step_s) if max_lag_s > 0.0 else np.array([0.0])
+    yb = y_belt[fit_mask]
+    yb_c = yb - float(np.mean(yb))
+    yb_norm = float(np.linalg.norm(yb_c))
+
+    def _corr_at(lag: float) -> float:
+        ya = np.interp(t_belt[fit_mask] - lag, ta_f, ya_f)
+        ya_c = ya - float(np.mean(ya))
+        denom = yb_norm * float(np.linalg.norm(ya_c))
+        return float(np.dot(yb_c, ya_c) / denom) if denom > 1e-12 else 0.0
+
+    best_lag = float(grid[int(np.argmax([abs(_corr_at(float(L))) for L in grid]))])
+    if max_lag_s > 0.0:
+        fine = np.linspace(max(-max_lag_s, best_lag - step_s), min(max_lag_s, best_lag + step_s), 9)
+        best_lag = float(fine[int(np.argmax([abs(_corr_at(float(L))) for L in fine]))])
+
+    y_shifted = np.interp(t_belt - best_lag, ta_f, ya_f)
+    ya_fit = y_shifted[fit_mask]
+    var_a = float(np.var(ya_fit))
+    if var_a < 1e-12:
+        return None
+    slope = float(np.cov(ya_fit, yb, ddof=0)[0, 1] / var_a)
+    intercept = float(np.mean(yb) - slope * np.mean(ya_fit))
+    y_mapped = slope * y_shifted + intercept
+    corr = abs(_corr_at(best_lag))
+    resid_sd = float(np.std(yb - y_mapped[fit_mask], ddof=1))
+    return best_lag, corr, resid_sd, y_mapped, in_span
+
+
+def fuse_waveforms(
+    belt_time_s,
+    belt_signal,
+    belt_bad_mask,
+    aux_traces,
+    *,
+    max_lag_s: float = 0.75,
+    transition_s: float = 0.25,
+    min_aux_corr: float = 0.20,
+    n_draws: int = 0,
+    seed: int = 0,
+) -> dict:
+    """Repair clipped or dropped belt segments using MRI B0, ECG, or both together.
+
+    Aligns each auxiliary sensor on the unflagged belt flanks, discards sensors
+    below min_aux_corr, combines usable sensors by inverse-variance precision
+    weighting, and returns a continuous waveform with pointwise 90% credible bands
+    that stay exact on clean flanks and widen honestly across repaired spans.
+    """
+    t = np.asarray(belt_time_s, dtype=float)
+    y = np.asarray(belt_signal, dtype=float)
+    bad = np.asarray(belt_bad_mask, dtype=bool)
+    if t.ndim != 1 or y.shape != t.shape or bad.shape != t.shape or len(t) < 8:
+        raise ValueError("Expected matching 1D belt_time_s, belt_signal, and belt_bad_mask with >= 8 samples")
+    if not np.isfinite(t).all() or np.any(np.diff(t) <= 0.0):
+        raise ValueError("belt_time_s must be finite and strictly increasing")
+    if not np.isfinite(max_lag_s) or max_lag_s < 0.0 or not np.isfinite(transition_s) or transition_s < 0.0:
+        raise ValueError("max_lag_s and transition_s must be finite and nonnegative")
+    if not 0.0 <= min_aux_corr < 1.0:
+        raise ValueError("min_aux_corr must lie in [0, 1)")
+    if not isinstance(n_draws, (int, np.integer)) or isinstance(n_draws, bool) or n_draws < 0:
+        raise ValueError("n_draws must be a nonnegative integer")
+
+    aux_map = _normalize_aux_traces(aux_traces)
+    clean = np.isfinite(y) & ~bad
+    fs = float(1.0 / np.median(np.diff(t)))
+
+    aux_corr: dict[str, float] = {}
+    aux_lags_s: dict[str, float] = {}
+    aux_sd_map: dict[str, float] = {}
+    usable: list[tuple[str, float, np.ndarray, np.ndarray]] = []
+    for name, (t_a, y_a) in aux_map.items():
+        fit = _best_lag_and_fit(t, y, clean, t_a, y_a, float(max_lag_s))
+        if fit is None:
+            aux_corr[name] = float("nan")
+            aux_lags_s[name] = float("nan")
+            continue
+        lag, corr, rsd, y_mapped, in_span = fit
+        aux_corr[name] = float(corr)
+        aux_lags_s[name] = float(lag)
+        aux_sd_map[name] = float(rsd)
+        if corr >= min_aux_corr and np.isfinite(rsd) and rsd > 1e-9:
+            usable.append((name, 1.0 / (rsd * rsd), y_mapped, in_span))
+
+    n = len(t)
+    if not usable or not np.any(bad):
+        fused = y.copy()
+        fused_sd = np.zeros(n, dtype=float)
+        weights = {name: 0.0 for name in aux_map}
+        out = {
+            "time_s": t,
+            "fused": fused,
+            "fused_sd": fused_sd,
+            "fused_p05": fused.copy(),
+            "fused_p95": fused.copy(),
+            "belt_bad_mask": bad,
+            "aux_weights": weights,
+            "aux_corr": aux_corr,
+            "aux_lags_s": aux_lags_s,
+            "aux_resid_sd": aux_sd_map,
+            "rescued_fraction": 0.0,
+        }
+        if n_draws > 0:
+            out["draws"] = np.repeat(fused[None, :], int(n_draws), axis=0)
+        return out
+
+    prec_sum = np.zeros(n, dtype=float)
+    val_sum = np.zeros(n, dtype=float)
+    total_prec_scalar = sum(p for _, p, _, _ in usable)
+    aux_weights = {name: 0.0 for name in aux_map}
+    for name, prec, y_mapped, in_span in usable:
+        aux_weights[name] = float(prec / total_prec_scalar)
+        ok = in_span & np.isfinite(y_mapped)
+        prec_sum[ok] += prec
+        val_sum[ok] += prec * y_mapped[ok]
+
+    has_aux = prec_sum > 0.0
+    aux_mean = np.where(has_aux, val_sum / np.where(has_aux, prec_sum, 1.0), y)
+    aux_sd = np.where(has_aux, 1.0 / np.sqrt(np.where(has_aux, prec_sum, 1.0)), 0.0)
+
+    # Smoothly feather exterior edges of bad windows while keeping bad interiors at weight 1.0.
+    effective_bad = bad & has_aux
+    w_bad = effective_bad.astype(float)
+    win_n = max(1, round(float(transition_s) * fs))
+    if win_n >= 3 and np.any(effective_bad):
+        kernel = np.hanning(2 * win_n + 1)
+        kernel /= float(np.sum(kernel))
+        smoothed = np.convolve(w_bad, kernel, mode="same")
+        w_bad = np.where(has_aux, np.maximum(w_bad, smoothed), 0.0)
+
+    y_safe = np.where(np.isfinite(y), y, aux_mean)
+    fused = (1.0 - w_bad) * y_safe + w_bad * aux_mean
+    fused_sd = w_bad * aux_sd
+    z90 = 1.6448536269514722
+    out = {
+        "time_s": t,
+        "fused": fused,
+        "fused_sd": fused_sd,
+        "fused_p05": fused - z90 * fused_sd,
+        "fused_p95": fused + z90 * fused_sd,
+        "belt_bad_mask": bad,
+        "aux_weights": aux_weights,
+        "aux_corr": aux_corr,
+        "aux_lags_s": aux_lags_s,
+        "aux_resid_sd": aux_sd_map,
+        "rescued_fraction": float(effective_bad.mean()),
+    }
+    if n_draws > 0:
+        rng = np.random.default_rng(seed)
+        draws = np.empty((int(n_draws), n), dtype=float)
+        hi_hz = min(0.80, 0.45 * fs)
+        use_bp = n > 24 and hi_hz > 0.08
+        sos = signal.butter(2, (0.05, hi_hz), btype="bandpass", fs=fs, output="sos") if use_bp else None
+        for k in range(int(n_draws)):
+            eps = rng.standard_normal(n)
+            if sos is not None:
+                eps = signal.sosfiltfilt(sos, eps)
+                eps /= max(1e-9, float(np.std(eps)))
+            draws[k] = fused + fused_sd * eps
+        out["draws"] = draws
+    return out
 
 
 def _read_breaths(path):
@@ -195,6 +399,7 @@ def cli_run(argv=None):
     parser = argparse.ArgumentParser(prog="neuroresp fuse", description=__doc__)
     parser.add_argument("belt", type=Path, help="Belt output directory or breath TSV")
     parser.add_argument("mri", type=Path, help="MRI output directory or breath TSV")
+    parser.add_argument("--ecg", type=Path, help="Optional ECG output directory (from neuroresp meg) or respiration CSV for joint belt+MRI+ECG waveform rescue")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--no-plot", action="store_true", help="Skip the QC figure")
     args = parser.parse_args(argv)
@@ -204,8 +409,8 @@ def cli_run(argv=None):
     protected = [belt_path, mri_path]
     for src_dir in (args.belt, args.mri):
         if src_dir.is_dir():
-            protected.extend(src_dir / name for name in ("summary.json", "qc.png", "overlay_qc.png", "fused_breaths.tsv"))
-    planned = [args.out / "fused_breaths.tsv", args.out / "summary.json"]
+            protected.extend(src_dir / name for name in ("summary.json", "qc.png", "overlay_qc.png", "fused_breaths.tsv", "fused_respiration.csv"))
+    planned = [args.out / "fused_breaths.tsv", args.out / "summary.json", args.out / "fused_respiration.csv"]
     if not args.no_plot:
         planned.extend([args.out / "qc.png", args.out / "overlay_qc.png"])
     check_output_collisions(protected, planned)
@@ -252,14 +457,53 @@ def cli_run(argv=None):
                               window=mri_window or belt_window, belt_coverage_frac=belt_coverage,
                               mri_coverage_frac=mri_coverage, belt_sigh_censored=belt_sigh_censored)
     args.out.mkdir(parents=True, exist_ok=True)
+
+    # When source waveforms exist, also write a precision-weighted continuous rescued trace.
+    b_csv = args.belt / "respiration.csv" if args.belt.is_dir() else None
+    m_csv = args.mri / "respiration.csv" if args.mri.is_dir() else None
+    e_csv = (args.ecg / "respiration.csv" if args.ecg.is_dir() else args.ecg) if args.ecg else None
+    if b_csv and b_csv.is_file() and m_csv and m_csv.is_file():
+        bt = pd.read_csv(b_csv)
+        mt = pd.read_csv(m_csv)
+        if {"time_s", "respiration_mm"}.issubset(bt) and {"time_s", "respiration_mm"}.issubset(mt):
+            bad_w = np.zeros(len(bt), dtype=bool)
+            for flag_col in ("rail_clipped", "loose_belt"):
+                if flag_col in bt:
+                    bad_w |= bt[flag_col].to_numpy(bool)
+            if "observed_mask" in bt:
+                bad_w |= ~bt["observed_mask"].to_numpy(bool)
+            aux_dict = {"mri": (mt["time_s"].to_numpy(float), mt["respiration_mm"].to_numpy(float))}
+            if e_csv and e_csv.is_file():
+                et = pd.read_csv(e_csv)
+                if {"time_s", "respiration_mm"}.issubset(et):
+                    aux_dict["ecg"] = (et["time_s"].to_numpy(float), et["respiration_mm"].to_numpy(float))
+            try:
+                wf = fuse_waveforms(
+                    bt["time_s"].to_numpy(float), bt["respiration_mm"].to_numpy(float), bad_w, aux_dict,
+                )
+                pd.DataFrame({
+                    "time_s": wf["time_s"],
+                    "respiration_mm": wf["fused"],
+                    "respiration_sd": wf["fused_sd"],
+                    "p05": wf["fused_p05"],
+                    "p95": wf["fused_p95"],
+                    "belt_bad": wf["belt_bad_mask"].astype(int),
+                }).to_csv(args.out / "fused_respiration.csv", index=False)
+                summary["waveform_rescue"] = {
+                    "rescued_fraction": wf["rescued_fraction"],
+                    "aux_weights": wf["aux_weights"],
+                    "aux_corr": {k: (None if not np.isfinite(v) else float(v)) for k, v in wf["aux_corr"].items()},
+                    "aux_lags_s": {k: (None if not np.isfinite(v) else float(v)) for k, v in wf["aux_lags_s"].items()},
+                }
+            except ValueError:
+                pass
+
     fused.to_csv(args.out / "fused_breaths.tsv", sep="\t", index=False, na_rep="n/a")
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
     if not args.no_plot:
         from .report import save_comparison_figure, save_fuse_qc_figure
 
         save_fuse_qc_figure(fused, summary, args.out / "qc.png")
-        b_csv = args.belt / "respiration.csv" if args.belt.is_dir() else None
-        m_csv = args.mri / "respiration.csv" if args.mri.is_dir() else None
         if b_csv and b_csv.is_file() and m_csv and m_csv.is_file():
             bt = pd.read_csv(b_csv)
             mt = pd.read_csv(m_csv)
