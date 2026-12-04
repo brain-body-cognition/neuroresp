@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0d9488.svg" alt="License: MIT"></a>
+  <a href="https://doi.org/10.5281/zenodo.24832244"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24832244.svg" alt="DOI"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-1e293b.svg" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/BIDS-Physio-2563eb.svg" alt="BIDS Physio">
 </p>
@@ -271,4 +272,4 @@ Computational work was supported by the Viper and Vardent high-performance compu
 
 ## Citation & License
 
-Please cite [CITATION.cff](CITATION.cff) alongside the methodological papers above when using `neuroresp` in published work. Released under the [MIT License](LICENSE).
+Please cite [CITATION.cff](CITATION.cff) (DOI: [10.5281/zenodo.24832244](https://doi.org/10.5281/zenodo.24832244)) alongside the methodological papers above when using `neuroresp` in published work. Released under the [MIT License](LICENSE).
