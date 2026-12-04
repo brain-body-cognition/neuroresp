@@ -13,6 +13,58 @@ import numpy as np
 from scipy.signal import fftconvolve, lfilter
 
 
+def motion_artifact_wave(time: np.ndarray, windows: list[tuple[int, int]], fs: float) -> np.ndarray:
+    """Smooth non-respiratory head-fidget / movement envelope inside motion windows."""
+    wave = np.zeros(len(time), dtype=float)
+    for lo, hi in windows:
+        lo_c = max(0, min(len(time), lo))
+        hi_c = max(lo_c, min(len(time), hi))
+        if hi_c <= lo_c + 1:
+            continue
+        t_rel = (np.arange(hi_c - lo_c, dtype=float)) / fs
+        dur = max(1.0 / fs, (hi_c - lo_c - 1) / fs)
+        u = t_rel / dur
+        # Smooth Hann-squared envelope carrying a postural step plus ~0.65 Hz nodding.
+        env = np.sin(np.pi * u) ** 2
+        wave[lo_c:hi_c] += env * (0.45 + 0.70 * np.sin(2.0 * np.pi * 0.65 * t_rel))
+    return wave
+
+
+def apply_dc_rip_realism(
+    v_rc: np.ndarray,
+    v_ab: np.ndarray,
+    time: np.ndarray,
+    fs: float,
+    beats: np.ndarray,
+    *,
+    vt_l: float,
+    noise_level: float,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Add gentle viscoelastic strap creep, ~3 mL cardiogenic ripple, and sensor noise to DC RIP.
+
+    Returns (rip_chest, rip_abdomen, rip_sum) conserving rip_chest + rip_abdomen == rip_sum.
+    Inactive when noise_level == 0 so exact unit-test invariants remain clean.
+    """
+    if noise_level <= 0.0:
+        return v_rc, v_ab, v_rc + v_ab
+    # Subtle ~3.5% elastic-band stress relaxation (tau ~ 4 s) plus slight opposite internal shift.
+    a_creep = math.exp(-(1.0 / fs) / 4.0)
+    rc_slow = lfilter([1.0 - a_creep], [1.0, -a_creep], v_rc)
+    ab_slow = lfilter([1.0 - a_creep], [1.0, -a_creep], v_ab)
+    rc_out = v_rc - 0.035 * rc_slow + 0.015 * ab_slow
+    ab_out = v_ab - 0.035 * ab_slow - 0.015 * rc_slow
+    # Tiny ~3 mL systolic cardiogenic micro-ripple on chest wall (visible during breath holds).
+    cardiac = np.zeros(len(time), dtype=float)
+    for beat in beats:
+        lo, hi = time.searchsorted([beat + 0.02, beat + 0.35])
+        t_b = time[lo:hi] - beat
+        cardiac[lo:hi] -= 0.003 * np.exp(-0.5 * ((t_b - 0.13) / 0.045) ** 2)
+    rc_out = rc_out + cardiac + (0.25 * noise_level * vt_l) * rng.standard_normal(len(time))
+    ab_out = ab_out + (0.25 * noise_level * vt_l) * rng.standard_normal(len(time))
+    return rc_out, ab_out, rc_out + ab_out
+
+
 def capnogram_from_flow(
     flow: np.ndarray,
     fs: float,
@@ -175,6 +227,7 @@ def thoracic_impedance_from_chest(
     time: np.ndarray,
     beats: np.ndarray,
     *,
+    motion: np.ndarray | None = None,
     ohm_per_l: float = 1.4,
     cardiac_ohm: float = 0.08,
     noise_level: float = 0.01,
@@ -188,6 +241,8 @@ def thoracic_impedance_from_chest(
         lo, hi = time.searchsorted([beat + 0.02, beat + 0.42])
         t = time[lo:hi] - beat
         z[lo:hi] -= cardiac_ohm * np.exp(-0.5 * ((t - 0.14) / 0.06) ** 2)
+    if motion is not None:
+        z = z + 0.35 * motion
     if noise_level > 0.0 and rng is not None:
         z = z + (noise_level * 0.5) * rng.standard_normal(len(time))
     return z
@@ -199,6 +254,7 @@ def meg_head_coils_from_volume(
     fs: float,
     beats: np.ndarray,
     *,
+    motion: np.ndarray | None = None,
     ap_mm_per_l: float = 0.22,
     pitch_deg_per_l: float = 0.14,
     noise_level: float = 0.01,
@@ -218,6 +274,9 @@ def meg_head_coils_from_volume(
         pulse = np.exp(-0.5 * ((t - 0.16) / 0.05) ** 2)
         ap[lo:hi] += 0.015 * pulse
         pitch[lo:hi] += 0.010 * pulse
+    if motion is not None:
+        ap = ap + 1.40 * motion
+        pitch = pitch + 1.20 * motion
     if noise_level > 0.0 and rng is not None:
         # Scale postural drift smoothly to zero as noise_level -> 0 (full drift at >= 0.01).
         drift_scale = min(1.0, noise_level / 0.01)

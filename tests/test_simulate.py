@@ -647,3 +647,32 @@ def test_all_presets_and_sleep_apnoea_physics():
     base_vt = osa["truth"].query("end_s < 14").vt_l.median()
     rec_vt = osa["truth"].query("start_s >= @occ_end_s - 0.2 and start_s <= @occ_end_s + 6.0").vt_l.max()
     assert rec_vt > 1.3 * base_vt
+
+
+def test_head_motion_fidget_and_dc_rip_hold_creep():
+    base = simulate_respiration(duration_s=50, preset="quiet_rest", hold_intervals_s=((20, 6),),
+                                hold_phase="peak", noise_level=0.01, seed=4)
+    fidget = simulate_respiration(duration_s=50, preset="quiet_rest", hold_intervals_s=((20, 6),),
+                                  hold_phase="peak", motion_intervals_s=((32, 4),),
+                                  noise_level=0.01, seed=4)
+    # Head fidget disturbs MRI, MEG head coils, PPG, and impedance while leaving airflow & CO2 clean.
+    np.testing.assert_array_equal(base["flow_l_s"], fidget["flow_l_s"])
+    np.testing.assert_array_equal(base["capnogram_mmhg"], fidget["capnogram_mmhg"])
+    mw_mri = (fidget["mri_subtr_time_s"] >= 32.5) & (fidget["mri_subtr_time_s"] <= 35.5)
+    assert np.max(np.abs(fidget["mri_subtr_pe_mm"][mw_mri] - base["mri_subtr_pe_mm"][mw_mri])) > 0.8
+    mw = (fidget["time_s"] >= 32.5) & (fidget["time_s"] <= 35.5)
+    assert np.max(np.abs(fidget["meg_chpi_ap_mm"][mw] - base["meg_chpi_ap_mm"][mw])) > 0.8
+    assert np.max(np.abs(fidget["meg_chpi_pitch_deg"][mw] - base["meg_chpi_pitch_deg"][mw])) > 0.6
+    assert np.max(np.abs(fidget["ppg"][mw] - base["ppg"][mw])) > 0.2
+    assert np.max(np.abs(fidget["thoracic_impedance"][mw] - base["thoracic_impedance"][mw])) > 0.15
+
+    # With noise_level > 0, DC RIP bands exhibit gentle viscoelastic creep + heartbeat ripple during
+    # a 6 s peak hold (never ruler-flat), while conserving rip_chest + rip_abdomen == rip_volume
+    # and preserving exact flat ground truth in lung_volume_l.
+    hold = (base["time_s"] >= 20.5) & (base["time_s"] <= 25.5)
+    assert np.ptp(base["lung_volume_l"][hold]) == 0.0
+    assert np.ptp(base["rip_volume"][hold]) > 0.008
+    assert base["rip_volume"][hold][-1] < base["rip_volume"][hold][0]
+    np.testing.assert_allclose(
+        base["rip_chest_volume"] + base["rip_abdomen_volume"], base["rip_volume"], atol=1e-14
+    )

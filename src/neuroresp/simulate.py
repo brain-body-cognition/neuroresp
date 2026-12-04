@@ -91,7 +91,7 @@ def _ecg(clock, beats, expansion, mod, noise, rng):
     return ecg
 
 
-def _ppg(time, volume, clock, beats, vt, noise, rng, *, pmus=None, mayer_clock=None, mayer=None, mayer_amp_bpm=0.0):
+def _ppg(time, volume, clock, beats, vt, noise, rng, *, pmus=None, mayer_clock=None, mayer=None, mayer_amp_bpm=0.0, motion=None):
     """Finger PPG pulse train with RSA, RIAV/pulsus paradoxus, PTT jitter, RIIV and Mayer waves."""
     # Centre around resting volume midpoint so dynamic hyperinflation does not saturate PPG clip bounds.
     vol_mid = float(np.median(volume))
@@ -109,6 +109,7 @@ def _ppg(time, volume, clock, beats, vt, noise, rng, *, pmus=None, mayer_clock=N
     pulse_amp = np.clip(1.0 - riav, 0.30, 1.45)
     ppg = (-0.15 * np.clip(expansion, -1.5, 1.5)
            - 0.05 * mayer_amp_bpm * mayer_ppg
+           + (0.45 * motion if motion is not None else 0.0)
            + noise * rng.standard_normal(len(clock)))
     for beat, amp, ptt in zip(beats, pulse_amp, ptt_beats):
         lo, hi = clock.searchsorted([beat + .02, beat + .75])
@@ -140,6 +141,7 @@ def _synthesize_sensors(
     ac_highpass_hz,
     belt_clip_quantile,
     loose,
+    motion_windows,
     mri_tr_s,
     mri_shots_per_tr,
     mri_pe_scale_mm_per_l,
@@ -153,6 +155,7 @@ def _synthesize_sensors(
     include_extended,
     pmus,
     rip_chest,
+    rip_abdomen,
     flow_fast,
     flow_slow,
     heterogeneity,
@@ -179,7 +182,16 @@ def _synthesize_sensors(
     shot_rate = mri_shots_per_tr / mri_tr_s
     shot_time = _clock(duration_s, shot_rate)
     vol_time = shot_time[::mri_shots_per_tr]
+    motion_latent = None
+    motion_n = None
+    if motion_windows:
+        from ._sensors import motion_artifact_wave
+
+        motion_latent = motion_artifact_wave(latent_time, motion_windows, fs)
+        motion_n = motion_latent[:n]
     pe = volume * mri_pe_scale_mm_per_l * mri_polarity
+    if motion_latent is not None:
+        pe = pe + 1.80 * motion_latent
     ecg_time = _clock(duration_s, ecg_fs)
     # Remove steady-state dynamic hyperinflation offset in mechanics/replay mode so
     # RSA and QRS amplitude stay centred instead of saturating against the +1 clip.
@@ -206,6 +218,7 @@ def _synthesize_sensors(
     }
     if include_extended:
         from ._sensors import (
+            apply_dc_rip_realism,
             bold_rrf_from_volume,
             capnogram_from_flow,
             meg_head_coils_from_volume,
@@ -213,9 +226,18 @@ def _synthesize_sensors(
             thoracic_impedance_from_chest,
         )
 
+        rc_obs, ab_obs, rip_obs = apply_dc_rip_realism(
+            rip_chest[:n], rip_abdomen[:n], time, fs, beats,
+            vt_l=vt_l, noise_level=noise_level, rng=rng,
+        )
+        out["lung_volume_l"] = volume[:n]
+        out["rip_chest_volume"] = rc_obs
+        out["rip_abdomen_volume"] = ab_obs
+        out["rip_volume"] = rip_obs
         out["ppg"] = _ppg(
             latent_time, volume, time, beats, vt_l, noise_level, rng,
             pmus=pmus, mayer_clock=ecg_time, mayer=mayer, mayer_amp_bpm=mayer_amp_bpm,
+            motion=motion_n,
         )
         out["capnogram_mmhg"] = capnogram_from_flow(
             flow[:n], fs, flow_fast=flow_fast, flow_slow=flow_slow,
@@ -226,10 +248,10 @@ def _synthesize_sensors(
             flow[:n], fs, tau_s=thermistor_tau_s, noise_level=noise_level, rng=rng,
         )
         out["thoracic_impedance"] = thoracic_impedance_from_chest(
-            rip_chest[:n], time, beats, noise_level=noise_level, rng=rng,
+            rip_chest[:n], time, beats, motion=motion_n, noise_level=noise_level, rng=rng,
         )
         ap, pitch = meg_head_coils_from_volume(
-            volume[:n], time, fs, beats, noise_level=noise_level, rng=rng,
+            volume[:n], time, fs, beats, motion=motion_n, noise_level=noise_level, rng=rng,
         )
         out["meg_chpi_ap_mm"] = ap
         out["meg_chpi_pitch_deg"] = pitch
@@ -250,6 +272,7 @@ def simulate_sensors_from_flow(
     ac_highpass_hz=0.05,
     belt_clip_quantile=None,
     loose_intervals_s=(),
+    motion_intervals_s=(),
     mri_tr_s=1.5,
     mri_shots_per_tr=8,
     mri_pe_scale_mm_per_l=1.2,
@@ -301,6 +324,8 @@ def simulate_sensors_from_flow(
     latent_time = np.arange(n + 1, dtype=float) / fs
     loose_pairs = tuple(tuple(pair) for pair in loose_intervals_s)
     loose = _windows(loose_pairs, duration_s, fs, "loose_intervals_s")
+    motion_pairs = tuple(tuple(pair) for pair in motion_intervals_s)
+    motion_windows = _windows(motion_pairs, duration_s, fs, "motion_intervals_s")
 
     flow_pad = np.append(flow_in, flow_in[-1])
     if volume_l is not None:
@@ -331,11 +356,13 @@ def simulate_sensors_from_flow(
         belt_source=v_ab[:n] / (1.0 - rc_fraction),
         fs=fs, duration_s=duration_s, vt_l=vt_est, rate_bpm=14.0, duty_cycle=0.40,
         ac_highpass_hz=ac_highpass_hz, belt_clip_quantile=belt_clip_quantile, loose=loose,
+        motion_windows=motion_windows,
         mri_tr_s=mri_tr_s, mri_shots_per_tr=mri_shots_per_tr,
         mri_pe_scale_mm_per_l=mri_pe_scale_mm_per_l, mri_polarity=mri_polarity,
         ecg_fs=ecg_fs, heart_rate_bpm=heart_rate_bpm, rsa_amp_bpm=rsa_amp_bpm,
         mayer_amp_bpm=mayer_amp_bpm, qrs_mod_depth=qrs_mod_depth,
-        noise_level=noise_level, include_extended=True, pmus=None, rip_chest=v_rc,
+        noise_level=noise_level, include_extended=True, pmus=None,
+        rip_chest=v_rc, rip_abdomen=v_ab,
         flow_fast=None, flow_slow=None, heterogeneity=0.0,
         capno_delay_s=capno_delay_s, dead_space_l=dead_space_l,
         thermistor_tau_s=thermistor_tau_s, rng=rng,
@@ -344,8 +371,6 @@ def simulate_sensors_from_flow(
         "time_s": time,
         "fs": fs,
         **sensors,
-        "rip_chest_volume": v_rc[:n],
-        "rip_abdomen_volume": v_ab[:n],
     }
 
 
@@ -379,6 +404,7 @@ def simulate_respiration(
     obstructive_period_s=None,
     obstructive_duration_s=None,
     obstructive_intervals_s=(),
+    motion_intervals_s=(),
     mayer_amp_bpm=None,
     capno_delay_s=2.0,
     dead_space_l=0.15,
@@ -519,7 +545,7 @@ def simulate_respiration(
         if 60 * fs / rate_bpm < minimum:
             raise ValueError("Breath period is too short for the duty cycle, pauses and sample rate")
 
-    for name in ("hold_intervals_s", "loose_intervals_s", "obstructive_intervals_s"):
+    for name in ("hold_intervals_s", "loose_intervals_s", "obstructive_intervals_s", "motion_intervals_s"):
         try:
             params[name] = tuple(tuple(pair) for pair in params[name])
         except TypeError:
@@ -527,6 +553,7 @@ def simulate_respiration(
     holds = _windows(params["hold_intervals_s"], duration_s, fs, "hold_intervals_s")
     loose = _windows(params["loose_intervals_s"], duration_s, fs, "loose_intervals_s")
     obstructive_windows = _windows(params["obstructive_intervals_s"], duration_s, fs, "obstructive_intervals_s")
+    motion_windows = _windows(params["motion_intervals_s"], duration_s, fs, "motion_intervals_s")
     event_arrays = {}
     for name, raw_times in (("sigh_times_s", sigh_times_s), ("swallow_times_s", swallow_times_s)):
         try:
@@ -639,6 +666,7 @@ def simulate_respiration(
         time=time, latent_time=latent_time, flow=flow, volume=volume, belt_source=belt_source,
         fs=fs, duration_s=duration_s, vt_l=vt_l, rate_bpm=rate_bpm, duty_cycle=duty_cycle,
         ac_highpass_hz=ac_highpass_hz, belt_clip_quantile=belt_clip_quantile, loose=loose,
+        motion_windows=motion_windows,
         mri_tr_s=mri_tr_s, mri_shots_per_tr=mri_shots_per_tr,
         mri_pe_scale_mm_per_l=mri_pe_scale_mm_per_l, mri_polarity=mri_polarity,
         ecg_fs=ecg_fs, heart_rate_bpm=heart_rate_bpm, rsa_amp_bpm=rsa_amp_bpm,
@@ -646,6 +674,7 @@ def simulate_respiration(
         include_extended=(mech is not None),
         pmus=(None if mech is None else mech["pmus"]),
         rip_chest=(None if mech is None else mech["rip_chest"]),
+        rip_abdomen=(None if mech is None else mech["rip_abdomen"]),
         flow_fast=(None if mech is None else mech["flow_fast"]),
         flow_slow=(None if mech is None else mech["flow_slow"]),
         heterogeneity=(0.0 if mech_params is None else mech_params["ventilation_heterogeneity"]),
@@ -656,8 +685,6 @@ def simulate_respiration(
               **sensors, "params": params}
     if mech is not None:
         result.update(
-            rip_chest_volume=mech["rip_chest"][:n],
-            rip_abdomen_volume=mech["rip_abdomen"][:n],
             pmus_cmh2o=mech["pmus"][:n],
             alveolar_pressure_cmh2o=mech["alveolar_pressure"][:n],
         )
@@ -750,6 +777,8 @@ def cli_run(argv=None):
     parser.add_argument("--belt-clip-quantile", type=float, help="Clip the AC belt at this quantile")
     parser.add_argument("--loose", dest="loose_intervals_s", type=_interval, action="append",
                         metavar="START:DURATION", help="Freeze the AC belt in this window (repeatable)")
+    parser.add_argument("--motion", dest="motion_intervals_s", type=_interval, action="append",
+                        metavar="START:DURATION", help="Head fidget/movement window hitting MRI, MEG, PPG, and impedance (repeatable)")
     parser.add_argument("--mri-tr-s", type=float, default=1.5, help="Volume repetition time in seconds")
     parser.add_argument("--mri-shots-per-tr", type=int, default=8, help="Shot samples per volume")
     parser.add_argument("--mri-pe-scale", dest="mri_pe_scale_mm_per_l", type=float, default=1.2,
@@ -764,7 +793,7 @@ def cli_run(argv=None):
     parser.add_argument("--noise-level", type=float, default=.01, help="Relative sensor noise")
     parser.add_argument("--seed", type=int, default=0, help="Random seed")
     parser.add_argument("--no-plot", action="store_true", help="Skip overview.png")
-    parser.set_defaults(hold_intervals_s=[], loose_intervals_s=[], obstructive_intervals_s=[])
+    parser.set_defaults(hold_intervals_s=[], loose_intervals_s=[], obstructive_intervals_s=[], motion_intervals_s=[])
     params = vars(parser.parse_args(argv))
     out = params.pop("out")
     plot = not params.pop("no_plot")

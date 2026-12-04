@@ -34,6 +34,7 @@ The output directory contains the sensor inputs, the known breath landmarks in `
 | `--sigh-times`, `--sigh-scale` | Comma-separated times in seconds. The breath containing each time is deepened by the multiplier (2.2). |
 | `--hold START:DURATION`, `--hold-phase` | Repeat to specify holds in seconds, all at trough (default) or peak. |
 | `--ac-highpass-hz`, `--belt-clip-quantile`, `--loose START:DURATION` | AC belt cutoff (0.05 Hz), optional upper clipping quantile between 0 and 1, and repeatable strap-freeze windows in seconds. By default there are no sighs, holds, loose intervals or clipping. |
+| `--motion START:DURATION` | Repeatable head-fidget or movement windows disturbing MRI PE shifts, MEG head coils, PPG, and thoracic impedance while leaving airway flow and capnography clean. |
 | `--mri-tr-s`, `--mri-shots-per-tr`, `--mri-pe-scale`, `--mri-polarity` | Volume repetition time (1.5 s), shots per volume (8), displacement gain (1.2 mm/L), and sign (1 or -1, default 1). |
 | `--ecg-fs`, `--heart-rate-bpm`, `--rsa-amp-bpm`, `--mayer-amp-bpm`, `--qrs-mod-depth` | ECG rate (500 Hz), baseline heart rate (68 beats/min), respiratory heart-rate amplitude (6 beats/min), broadband ~0.1 Hz Mayer-wave HR amplitude (0 analytic, 2.5 bpm mechanics), and fractional QRS modulation (0.20). |
 | `--noise-level`, `--seed`, `--no-plot` | Relative sensor noise (0.01), random seed (0), and option to skip the overview figure. |
