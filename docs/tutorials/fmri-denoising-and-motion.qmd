@@ -95,7 +95,7 @@ pd.Series({
 })
 ```
 
-Comparing the 9 Hz Echo-1 trace and the once-per-volume trace against the simultaneous nasal CO2 recording (allowing for the ~7.4 s gas-line transport delay) shows how multiband slice stacking resolves fast breathing at `TR = 2.0 s`.
+Below we line up the 9 Hz Echo-1 trace and the once-per-volume trace against simultaneous nasal CO2 (allowing for the ~7.4 s gas-line transport delay) to see how multiband slice stacking resolves fast breathing at `TR = 2.0 s`.
 
 ```{python}
 phys = pd.read_csv(phys_path, sep="\t", header=None, names=["trigger", "CO2", "right_grip", "left_grip"])
@@ -148,7 +148,7 @@ print("Timing source:", design.metadata["TimingSource"], "| offset:", design.met
 design.confounds.head().round(3)
 ```
 
-Using the wrong volume offset leaves respiratory variance behind whenever breathing rate varies during a scan. On a synthetic BOLD voxel built from the real Echo-1 trace sampled at `StartTime = 0.0 s`, regressing a design built at `TR / 2` (`1.0 s`) leaves substantial variance behind, whereas passing the true `StartTime` removes it completely.
+A wrong volume offset leaves respiratory variance behind whenever breathing rate varies during a scan. On a synthetic BOLD voxel built from the real Echo-1 trace at `StartTime = 0.0 s`, a design built at `TR / 2` (`1.0 s`) leaves substantial variance behind, whereas the true `StartTime` removes it completely.
 
 ```{python}
 d_true = build_design(resp_e1, tr_s=tr_s, n_volumes=n_frames, include_slow=(), sidecar_start_time_s=0.0)

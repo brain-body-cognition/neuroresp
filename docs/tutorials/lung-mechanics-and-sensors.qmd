@@ -80,7 +80,7 @@ pd.DataFrame({
 
 Both runs match the target breathing rate and 0.50 L tidal volume, while their breath shapes differ clearly. The analytic cycle peaks near the middle of both phases (`tptif_ti` = 0.51, `tptef_te` = 0.47) with a narrow inspiratory bell (`flatness_in` = 0.62). The mechanics cycle rises briskly into a rounder inspiratory top (`tptif_ti` = 0.40, `flatness_in` = 0.71) and peaks earlier in expiration (`tptef_te` = 0.34) before tapering passively to a quiet end-expiratory pause.
 
-Plotting a 40-second window covering the sigh, post-sigh recovery breath, and peak hold shows these differences directly.
+The 40-second window below covers the sigh, post-sigh recovery breath, and peak hold so you can compare the sensors directly.
 
 ```{python}
 t = s_mech["time_s"]
@@ -228,7 +228,7 @@ pd.DataFrame(rows).round(3)
 
 As expiratory and low-volume resistance rises from `quiet_rest` to `moderate_bronchoconstriction`, `tptef_te` drops from 0.27 to 0.12, the natural end-expiratory pause shrinks from 0.26 s to 0.05 s, end-expiratory lung volume climbs from 0.01 L to 0.24 L (dynamic hyperinflation), and peak inspiratory muscle effort more than doubles from 5.5 to 11.6 cmH2O to maintain the same 0.50 L tidal volume.
 
-Plotting a single steady breath as a tidal flow-volume loop and a Konno-Mead chest-wall loop shows both effects visually.
+The tidal flow-volume loop and Konno-Mead chest-wall loop below illustrate both effects on a single steady breath.
 
 ```{python}
 fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.3), constrained_layout=True)

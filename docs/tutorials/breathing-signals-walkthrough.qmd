@@ -68,7 +68,7 @@ t = sim["time_s"]
 sim["truth"].head().round(3)
 ```
 
-Plotting the raw signals over 60 to 90 seconds makes clipping, drift, and dropouts visible before any filtering is applied.
+The raw signals over 60 to 90 seconds show clipping, drift, and dropouts before any filtering is applied.
 
 ```{python}
 fig, axes = plt.subplots(3, 1, figsize=(10, 6.5), sharex=True, constrained_layout=True)
@@ -105,7 +105,7 @@ As can be seen in the middle panel, the sigh around 18 s doubles lung volume in 
 
 ## 2. Clipping, filtering, and belt cleaning
 
-Running a bandpass filter directly over a clipped belt rounds off the flat ceiling. Zooming into the 10 to 30 s window shows how the clipped sigh becomes a smooth peak after a standard 0.05 to 0.50 Hz bandpass filter.
+A bandpass filter applied directly to a clipped belt rounds off the flat ceiling. The 10 to 30 s zoom below shows how a standard 0.05 to 0.50 Hz bandpass turns the clipped sigh into a smooth peak.
 
 ```{python}
 sos = butter(4, (0.05, 0.50), btype="bandpass", fs=sim["fs"], output="sos")
@@ -177,7 +177,7 @@ print(f"Deep:   {len(df_deep)} samples ({len(df_deep)/fs:.1f} s at {fs} Hz)")
 df_norm.head(3).round(3)
 ```
 
-Plotting the first 30 seconds of normal breathing shows the individual chest and abdominal bands, their centred sum, and the simultaneous airflow signal.
+The next plot shows the first 30 seconds of normal breathing across the individual chest and abdominal bands, their centred sum, and the simultaneous airflow signal.
 
 ```{python}
 t_n = df_norm["Time [s]"].to_numpy(float)
@@ -268,7 +268,7 @@ pd.DataFrame({
 }).round(3)
 ```
 
-Comparing the two conditions on the summed bands, `expansion_recoil_ratio` increases from 0.83 to 0.98 (matching the direction of airflow `ie_ratio_median`, 0.87 to 0.97), and median peak and trough dwells appear in deep breathing (0.45 s and 0.30 s compared with 0.0 s during normal breathing). Plotting the detected dwell intervals over the cleaned contour checks where they fall on the waveform.
+Across the two conditions on the summed bands, `expansion_recoil_ratio` increases from 0.83 to 0.98 (matching the direction of airflow `ie_ratio_median`, 0.87 to 0.97), and median peak and trough dwells appear in deep breathing (0.45 s and 0.30 s compared with 0.0 s during normal breathing). The plot below overlays the detected dwell intervals on the cleaned contour to check where they land.
 
 ```{python}
 seg = resp_b_deep.belt_states
