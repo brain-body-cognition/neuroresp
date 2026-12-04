@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (2026-12-04)
+
+- Archival release minting the permanent Zenodo DOI alongside PyPI distribution.
+
 ## 0.1.0 (2026-12-04)
 
 - **fMRI extraction and batch processing (`extract`, `batch`):** Pure-Python 2D shot registration (`python2d`) and optional AFNI `3dvolreg` across multiband, two-pass interleaved single-band, slice-wise single-band, and whole-volume modes, plus BIDS cohort planning, Slurm array scripts, and cohort QC summaries.
