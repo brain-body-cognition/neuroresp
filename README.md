@@ -96,6 +96,10 @@ neuroresp meg demo/ecg.npz --source ecg --out demo/meg
 
 See [Simulation Model](docs/simulation.md) for how the lung core and sensor adapters work, and [Usage](docs/usage.md#simulate-coupled-multi-sensor-breathing) for mechanics presets, real-airflow replay, and additional failure-mode examples.
 
+[![Interactive 3D respiratory mechanics and multi-sensor simulator](https://raw.githubusercontent.com/shanelindsay/neuroresp/main/docs/figures/readme_simulator_live.gif)](https://shanelindsay.github.io/explainers/breathing-simulator/)
+
+*Interactive browser version: [try the live breathing simulator](https://shanelindsay.github.io/explainers/breathing-simulator/) (13 rest, airway-narrowing, and sleep presets with interactive 3D anatomy, paired RIP, capnography, ECG, PPG, MEG, and fMRI).*
+
 ---
 
 ## Recover breathing from raw fMRI (`neuroresp extract`)
