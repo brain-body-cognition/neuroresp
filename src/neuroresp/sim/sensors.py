@@ -89,6 +89,7 @@ def _cardiac_beats(
     mayer_amp_bpm: float = 0.0,
     baseline_volume: float = 0.0,
     rng: np.random.Generator | None = None,
+    ectopic_rate_per_min: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Shared cardiac beat clock with breath-linked RSA and optional ~0.1 Hz Mayer waves."""
     expansion = 2 * (np.interp(clock, time, volume) - baseline_volume) / vt - 1
@@ -96,6 +97,18 @@ def _cardiac_beats(
     inst_hr = np.maximum(25.0, hr + rsa * np.clip(expansion, -1, 1) + mayer_amp_bpm * mayer)
     cardiac_cycles = cumulative_trapezoid(inst_hr / 60, clock, initial=0)
     beats = np.interp(np.arange(0.5, cardiac_cycles[-1], 1), cardiac_cycles, clock)
+    if not np.isfinite(ectopic_rate_per_min) or ectopic_rate_per_min < 0:
+        raise ValueError("ectopic_rate_per_min must be finite and nonnegative")
+    if ectopic_rate_per_min > 0:
+        rng = np.random.default_rng() if rng is None else rng
+        i = 1
+        while i < len(beats) - 1:
+            rr = beats[i] - beats[i - 1]
+            if rng.random() < -np.expm1(-(ectopic_rate_per_min / 60) * rr):
+                # Advance one beat; the next sinus beat stays on its original clock.
+                beats[i] -= rng.uniform(.25, .40) * rr
+                i += 1
+            i += 1
     return beats, expansion, mayer
 
 
@@ -175,7 +188,7 @@ def capnogram_from_flow(
     heterogeneity: float = 0.0,
     dead_space_l: float = 0.15,
     delay_s: float = 2.0,
-    mixing_tau_s: float = 0.12,
+    mixing_tau_s: float = 0.20,
     etco2_mmhg: float = 38.0,
     noise_level: float = 0.01,
     rng: np.random.Generator | None = None,
@@ -310,7 +323,7 @@ def thoracic_impedance_from_chest(
     *,
     motion: np.ndarray | None = None,
     ohm_per_l: float = 1.4,
-    cardiac_ohm: float = 0.08,
+    cardiac_ohm: float = 0.025,
     noise_level: float = 0.01,
     rng: np.random.Generator | None = None,
 ) -> np.ndarray:
@@ -421,6 +434,7 @@ def _synthesize_sensors(
     mri_polarity: int,
     ecg_fs: float,
     heart_rate_bpm: float,
+    ectopic_rate_per_min: float,
     rsa_amp_bpm: float,
     mayer_amp_bpm: float,
     qrs_mod_depth: float,
@@ -470,7 +484,7 @@ def _synthesize_sensors(
     v_floor = float(np.percentile(volume, 5)) if include_extended else 0.0
     beats, expansion, mayer = _cardiac_beats(
         latent_time, volume, ecg_time, vt_l, heart_rate_bpm, rsa_amp_bpm,
-        mayer_amp_bpm=mayer_amp_bpm, baseline_volume=v_floor, rng=rng,
+        mayer_amp_bpm=mayer_amp_bpm, baseline_volume=v_floor, rng=rng, ectopic_rate_per_min=ectopic_rate_per_min,
     )
     ecg = _ecg(ecg_time, beats, expansion, qrs_mod_depth, noise_level, rng)
     out = {

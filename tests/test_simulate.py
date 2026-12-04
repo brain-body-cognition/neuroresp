@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.integrate import cumulative_trapezoid, trapezoid
-from scipy.signal import periodogram
+from scipy.signal import find_peaks, periodogram
 
 from neuroresp import analyse_airflow, clean_belt, simulate_respiration, simulate_sensors_from_flow
 from neuroresp.cli import main
@@ -15,7 +15,7 @@ from neuroresp.meg import FS_FEAT, respiration_from_ecg
 
 def test_determinism_and_coupled_clocks():
     kwargs = dict(duration_s=60, sigh_times_s=(12,), belt_clip_quantile=.92)
-    a, b = simulate_respiration(**kwargs), simulate_respiration(**kwargs)
+    a, b = simulate_respiration(**kwargs), simulate_respiration(**kwargs, ectopic_rate_per_min=0.0)
     assert a.keys() == b.keys()
     for key, value in a.items():
         if isinstance(value, np.ndarray):
@@ -420,7 +420,7 @@ def test_mechanics_cli_round_trip(tmp_path):
     assert main(["simulate", "--out", str(demo), "--preset", "mild_bronchoconstriction",
                  "--duration-s", "90", "--rate-bpm", "14", "--rate-sd-bpm", "0.5",
                  "--sigh-times", "25", "--hold", "55:5", "--hold-phase", "peak",
-                 "--swallow-times", "75", "--belt-clip-quantile", ".92", "--seed", "2"]) == 0
+                 "--ectopic-rate-per-min", "3", "--swallow-times", "75", "--belt-clip-quantile", ".92", "--seed", "2"]) == 0
     assert (demo / "sub-sim_task-rest_desc-ripdual_physio.tsv.gz").exists()
     assert (demo / "sub-sim_task-rest_desc-ripdual_physio.json").exists()
     assert (demo / "mechanics.csv").exists()
@@ -547,10 +547,10 @@ def test_two_unit_shark_fin_capnogram_and_extended_sensors():
         b = sim["truth"].iloc[5]
         lo, hi = round(b.exp_start_s * sim["fs"]), round(b.end_s * sim["fs"])
         seg = sim["capnogram_mmhg"][lo:hi]
-        # Compare early-plateau vs end-tidal CO2 across the upper half of expiration.
+        # Allow the calibrated Phase II upstroke to settle before measuring the plateau.
         above = np.flatnonzero(seg > 20.0)
         assert len(above) > 20
-        i_early = above[int(0.20 * len(above))]
+        i_early = above[int(0.30 * len(above))]
         i_late = above[int(0.90 * len(above))]
         return float(seg[i_late] - seg[i_early])
 
@@ -740,3 +740,29 @@ def test_respome_trait_parameters_and_calibrated_defaults():
     p_nasal = np.ptp(nasal_only["nasal_pressure"] - 0.1)
     p_oral = np.ptp(half_oral["nasal_pressure"] - 0.1)
     assert p_oral == pytest.approx(0.25 * p_nasal, rel=1e-6)
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_premature_beats_and_compensatory_pauses(replay):
+    kwargs = {"fs": 50, "heart_rate_bpm": 60, "rsa_amp_bpm": 0, "mayer_amp_bpm": 0, "noise_level": 0, "seed": 42}
+    if replay:
+        flow = np.sin(2*np.pi*np.arange(4500)/250)
+        sim = simulate_sensors_from_flow(flow, ectopic_rate_per_min=6, **kwargs)
+    else:
+        sim = simulate_respiration(duration_s=90, ectopic_rate_per_min=6, **kwargs)
+    peaks = find_peaks(sim["ecg"], height=.65, distance=int(.5*sim["ecg_fs"]))[0]
+    rr = np.diff(peaks) / sim["ecg_fs"]
+    premature = np.flatnonzero(rr < .8)
+    assert len(premature) > 0
+    assert np.all(rr[premature] >= .59)
+    np.testing.assert_allclose(rr[premature] + rr[premature+1], 2., atol=.005)
+
+
+def test_calibrated_sensor_defaults():
+    from neuroresp.sim.sensors import capnogram_from_flow, thoracic_impedance_from_chest
+
+    time = np.arange(1500) / 100
+    flow = np.sin(2 * np.pi * time / 4)
+    np.testing.assert_array_equal(capnogram_from_flow(flow, 100), capnogram_from_flow(flow, 100, mixing_tau_s=.20))
+    ripple = thoracic_impedance_from_chest(np.zeros_like(time), time, [1.0])
+    assert ripple.min() == pytest.approx(-.025)

@@ -117,6 +117,8 @@ def cli_run(argv=None):
     parser.add_argument("--mri-polarity", type=int, choices=(-1, 1), default=1)
     parser.add_argument("--ecg-fs", type=float, default=500., help="ECG sampling frequency in Hz")
     parser.add_argument("--heart-rate-bpm", type=float, default=68., help="Baseline heart rate in beats/min")
+    parser.add_argument("--ectopic-rate-per-min", type=float, default=0.0,
+                        help="Premature beat rate per minute of eligible rhythm (default 0)")
     parser.add_argument("--rsa-amp-bpm", type=float, default=None, help="Breath-linked heart rate amplitude (default 3 mechanics, 6 analytic)")
     parser.add_argument("--mayer-amp-bpm", type=float, default=None,
                         help="Broadband ~0.1 Hz Mayer-wave HR amplitude in bpm (default 0 analytic, 2.5 mechanics)")
