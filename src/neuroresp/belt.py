@@ -70,7 +70,7 @@ def detect_loose_belt(raw, fs, *, rel_thresh=0.15, min_s=4.0) -> np.ndarray:
 
 
 def clean_belt(raw, fs, *, start_time=0.0, lower_rail=None, upper_rail=None,
-               band_hz=(0.05, 0.50), rv_window_s=6.0, polarity_known="true", loose_min_s=4.0,
+               band_hz=(0.05, 1.00), rv_window_s=6.0, polarity_known="true", loose_min_s=4.0,
                compute_shape=False, dc_coupled=False, states=False):
     """Return a tracker, complete cycles, descriptives and sensor-quality masks.
 

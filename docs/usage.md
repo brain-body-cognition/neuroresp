@@ -200,7 +200,7 @@ median_vt = result["summary"]["vt_median_l"]
 
 ### Hardware belts
 
-`neuroresp belt` cleans a BIDS belt recording over a 0.05–0.50 Hz timing band (covering slow breathers down to 3 breaths/min), flags rail saturation and loose straps, and writes `respiration.csv`, `breaths.tsv`, and `summary.json`. Pass `--polarity-known false` when inhalation direction is uncertain. Because chest-wall belt hysteresis shifts turnarounds relative to true airway zero-flow, belt rise fraction and I:E are withheld by default; pass `compute_shape=True` to `clean_belt` in Python if you explicitly want chest-wall rise/fall asymmetry.
+`neuroresp belt` cleans a BIDS belt recording over a 0.05–1.00 Hz timing band (covering slow breathers down to 3 breaths/min while preserving breath harmonics without filter ringing), flags rail saturation and loose straps, and writes `respiration.csv`, `breaths.tsv`, and `summary.json`. Pass `--polarity-known false` when inhalation direction is uncertain. Because chest-wall belt hysteresis shifts turnarounds relative to true airway zero-flow, belt rise fraction and I:E are withheld by default; pass `compute_shape=True` to `clean_belt` in Python if you explicitly want chest-wall rise/fall asymmetry.
 
 ```sh
 neuroresp belt sub-01_task-rest_physio.tsv.gz --out derivatives/neuroresp/sub-01/belt

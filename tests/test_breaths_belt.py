@@ -230,7 +230,7 @@ def test_explicit_rails_replace_empirical_rails_per_side():
 def test_belt_exports_only_bandpass_timing_events(tmp_path):
     fs = 50
     t = np.arange(120 * fs) / fs
-    x = np.sin(2 * np.pi * 0.20 * t) + 0.8 * np.sin(2 * np.pi * 0.55 * t)
+    x = np.sin(2 * np.pi * 0.20 * t) + 0.8 * np.sin(2 * np.pi * 1.25 * t)
     path = tmp_path / "two-tones.csv"
     pd.DataFrame({"respiratory": x}).to_csv(path, index=False)
     out = tmp_path / "clean"
@@ -245,6 +245,27 @@ def test_belt_exports_only_bandpass_timing_events(tmp_path):
     interior_peaks = peaks[(peaks > troughs[0]) & (peaks < troughs[-1])]
     np.testing.assert_allclose(cycles.mid_turning_s, resp.time_s[interior_peaks])
     assert 60 / cycles.duration_s.mean() == pytest.approx(12, abs=0.3)
+
+
+def test_clean_belt_default_band_limits_ar1_ringing():
+    from neuroresp import simulate_respiration
+
+    s = simulate_respiration(
+        duration_s=300.0, fs=50.0, model="mechanics", preset="quiet_rest",
+        rate_bpm=18.0, rate_sd_bpm=2.2, vt_l=0.48, vt_cv=0.10,
+        ar1_phi=0.10, ar1_phi_depth=0.45, drift_amp_frac=0.04,
+        noise_level=0.01, seed=11,
+    )
+    td = s["truth"]["duration_s"].to_numpy()
+    true_ar1 = float(np.corrcoef(td[:-1], td[1:])[0, 1])
+    _, b_new, _, _ = clean_belt(s["rip_volume"], s["fs"], dc_coupled=True)
+    _, b_old, _, _ = clean_belt(s["rip_volume"], s["fs"], band_hz=(0.05, 0.50), dc_coupled=True)
+    d_new = b_new["duration_s"].to_numpy()
+    d_old = b_old["duration_s"].to_numpy()
+    ar1_new = float(np.corrcoef(d_new[:-1], d_new[1:])[0, 1])
+    ar1_old = float(np.corrcoef(d_old[:-1], d_old[1:])[0, 1])
+    assert abs(ar1_new - true_ar1) < abs(ar1_old - true_ar1)
+    assert abs(ar1_new - true_ar1) < 0.08
 
 
 def test_amp_lsd_uses_contiguous_within_segment_log_ratios_and_exposes_amp_log_sd():
