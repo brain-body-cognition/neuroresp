@@ -827,3 +827,13 @@ def test_replay_sensor_array_sources_and_uncertainty_bands():
     # Dual RIP tracks true airflow more tightly than single belt or ECG alone.
     r_dual = float(np.corrcoef(sim["flow_l_s"], out_dual["flow_l_s"]["median"])[0, 1])
     assert r_dual > 0.90
+
+    # Demographic priors shift cardiac coupling with age and tighten volume intervals with height.
+    young = replay_sensor_array(sim["ac_belt"], sim["fs"], source="belt",
+                                age=22, sex="M", height_cm=182, n_draws=30, seed=4)
+    older = replay_sensor_array(sim["ac_belt"], sim["fs"], source="belt",
+                                age=74, sex="F", height_cm=160, n_draws=30, seed=4)
+    w_blind = float(np.mean(out_belt["volume_l"]["p95"] - out_belt["volume_l"]["p05"]))
+    w_sized = float(np.mean(older["volume_l"]["p95"] - older["volume_l"]["p05"]))
+    assert w_sized < w_blind
+    assert float(np.std(young["hr_delta_bpm"]["median"])) > float(np.std(older["hr_delta_bpm"]["median"]))

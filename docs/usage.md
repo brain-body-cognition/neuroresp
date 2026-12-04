@@ -86,12 +86,12 @@ replayed = simulate_sensors_from_flow(
 )
 ```
 
-To project any single recorded sensor (`airflow`, `belt`, `dual_rip`, `capnogram`, or `ecg`) across the coupled sensor array with honest 5th–95th percentile uncertainty bands—or compute two-pool alveolar/blood CO₂ kinetics and arterial-CO₂ cortical BOLD directly from airflow:
+To project a single recorded sensor (`airflow`, `belt`, `dual_rip`, `capnogram`, or `ecg`) across the remaining sensors with 5th–95th percentile intervals, pass optional demographics (`age`, `sex`, `height_cm`, `bmi`) to narrow the volume and cardiac priors. Use `simulate_two_pool_co2` to model arterial CO₂ and delayed BOLD directly from airflow:
 
 ```python
 from neuroresp import replay_sensor_array, simulate_two_pool_co2
 
-array = replay_sensor_array(belt_signal, fs=50.0, source="belt", n_draws=50)
+array = replay_sensor_array(belt_signal, fs=50.0, source="belt", age=68, sex="F", height_cm=165)
 gas = simulate_two_pool_co2(flow_l_s, fs=100.0)
 ```
 
@@ -246,7 +246,7 @@ neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method bandstop --
 
 ### Hybrid belt and MRI cycle fusion
 
-Keeps clean belt cycles (excluding cycles touching flagged samples and their immediate neighbours within a bout) and fills uncovered stretches with complete MRI cycles from the same run, starting a new segment at every sensor switch or gap greater than 0.20 s. When source `respiration.csv` traces are present, `neuroresp fuse` also writes a continuous precision-weighted rescued waveform (`fused_respiration.csv`) with pointwise 90% credible bands across clipped or dropped belt stretches. Pass `--ecg` (a `neuroresp meg` output directory or respiration CSV) to combine belt, MRI B0, and ECG together.
+Keeps clean belt cycles (excluding cycles touching flagged samples and their immediate neighbours within a bout) and fills uncovered stretches with complete MRI cycles from the same run, starting a new segment at every sensor switch or gap greater than 0.20 s. When source `respiration.csv` traces exist, `neuroresp fuse` also writes `fused_respiration.csv` with a continuous repaired waveform and 5th–95th percentile intervals across clipped or dropped belt stretches. Pass `--ecg` (a `neuroresp meg` output directory or respiration CSV) to include ECG alongside belt and MRI B0.
 
 ```sh
 neuroresp fuse derivatives/neuroresp/sub-01/belt derivatives/neuroresp/sub-01/rest \

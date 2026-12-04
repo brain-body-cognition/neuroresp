@@ -19,6 +19,84 @@ from .mechanics import _split_chest_wall
 from .sensors import capnogram_from_flow
 
 _SOURCES = ("airflow", "belt", "dual_rip", "ecg", "capnogram")
+# Smooth lifespan resting priors (ages 6-85, scaled around age 40 / 50 y).
+_RSA_LOG_BETA = (0.1510, -0.8302, 0.4599, -0.7955, 0.2163)
+_RSA_LOG_SD = 0.55
+_PWA_LOG_BETA = (1.0437, 0.4075, 0.6691, -1.9728, 0.0613)
+_PWA_LOG_SD = 0.49
+
+
+def _parse_female(sex: str | None) -> float | None:
+    if sex is None:
+        return None
+    token = str(sex).strip().lower()
+    if token in ("f", "female"):
+        return 1.0
+    if token in ("m", "male"):
+        return 0.0
+    raise ValueError(f"sex must be 'female', 'male', 'F', 'M', or None; got {sex!r}")
+
+
+def _demographic_priors(
+    age: float | None,
+    sex: str | None,
+    height_cm: float | None,
+    bmi: float | None,
+) -> dict[str, float]:
+    """Resolve resting tidal volume, dead space, RSA, and PPG priors from demographics."""
+    fem = _parse_female(sex)
+    if age is not None and (not np.isfinite(age) or not 6.0 <= float(age) <= 100.0):
+        raise ValueError("age must be finite and between 6 and 100 years")
+    if height_cm is not None and (not np.isfinite(height_cm) or not 90.0 <= float(height_cm) <= 230.0):
+        raise ValueError("height_cm must be finite and between 90 and 230 cm")
+    if bmi is not None and (not np.isfinite(bmi) or not 12.0 <= float(bmi) <= 65.0):
+        raise ValueError("bmi must be finite and between 12 and 65 kg/m^2")
+
+    fem_val = 0.5 if fem is None else fem
+    if height_cm is not None:
+        base_kg = 45.5 if fem == 1.0 else (50.0 if fem == 0.0 else 47.8)
+        pbw_kg = max(18.0, base_kg + 0.91 * (float(height_cm) - 152.4))
+        vt_med = float(np.clip(0.007 * pbw_kg, 0.16, 0.85))
+        vt_log_sd = 0.18
+        dead_med = float(np.clip(0.0022 * pbw_kg, 0.05, 0.24))
+        dead_sd = 0.018
+    elif fem is not None:
+        vt_med = 0.44 if fem == 1.0 else 0.54
+        vt_log_sd = 0.24
+        dead_med = 0.135 if fem == 1.0 else 0.165
+        dead_sd = 0.022
+    else:
+        vt_med, vt_log_sd = 0.48, 0.28
+        dead_med, dead_sd = 0.15, 0.025
+
+    if age is not None:
+        a = (min(float(age), 85.0) - 40.0) / 50.0
+        b_r = _RSA_LOG_BETA
+        rsa_log_mu = b_r[0] + b_r[1] * a + b_r[2] * (a ** 2) + b_r[3] * (a ** 3) + b_r[4] * fem_val
+        b_p = _PWA_LOG_BETA
+        pwa_log_mu = b_p[0] + b_p[1] * a + b_p[2] * (a ** 2) + b_p[3] * (a ** 3) + b_p[4] * fem_val
+        if bmi is not None:
+            delta_bmi = (float(bmi) - 25.0) / 5.0
+            rsa_log_mu += 0.050 * delta_bmi
+            pwa_log_mu += 0.070 * delta_bmi
+        rsa_log_sd = _RSA_LOG_SD
+        pwa_log_sd = _PWA_LOG_SD
+    else:
+        rsa_log_mu = math.log(2.0) + (0.10 if fem == 1.0 else (-0.10 if fem == 0.0 else 0.0))
+        rsa_log_sd = 0.65
+        pwa_log_mu = math.log(3.4)
+        pwa_log_sd = 0.55
+
+    return {
+        "vt_med": vt_med,
+        "vt_log_sd": vt_log_sd,
+        "dead_med": dead_med,
+        "dead_sd": dead_sd,
+        "rsa_log_mu": rsa_log_mu,
+        "rsa_log_sd": rsa_log_sd,
+        "pwa_log_mu": pwa_log_mu,
+        "pwa_log_sd": pwa_log_sd,
+    }
 
 
 def _zscore(x: np.ndarray) -> np.ndarray:
@@ -62,12 +140,16 @@ def replay_sensor_array(
     *,
     source: str = "airflow",
     second_signal: np.ndarray | None = None,
+    age: float | None = None,
+    sex: str | None = None,
+    height_cm: float | None = None,
+    bmi: float | None = None,
     n_draws: int = 50,
     seed: int = 0,
     belt_band_hz: tuple[float, float] = (0.05, 1.00),
     bold_tr_s: float = 1.5,
 ) -> dict:
-    """Project one or two recorded sensors across the coupled sensor array with 90% bands.
+    """Project one or two recorded sensors across the remaining sensors with 90% intervals.
 
     Parameters
     ----------
@@ -79,6 +161,9 @@ def replay_sensor_array(
     source : {"airflow", "belt", "dual_rip", "ecg", "capnogram"}
         Physical sensor type of signal_in. When source="dual_rip", pass the
         paired abdominal strap as second_signal on the same clock.
+    age, sex, height_cm, bmi : optional
+        Demographic priors that centre and tighten unobserved volume, dead space,
+        RSA, and PPG intervals. Leave as None for an age-blind replay.
     n_draws : int
         Number of Monte Carlo parameter draws used to form 5th-95th percentile bands.
     """
@@ -94,6 +179,7 @@ def replay_sensor_array(
         raise ValueError("n_draws must be an integer >= 5")
     if not np.isfinite(bold_tr_s) or bold_tr_s <= 0.0:
         raise ValueError("bold_tr_s must be finite and positive")
+    priors = _demographic_priors(age, sex, height_cm, bmi)
 
     rng = np.random.default_rng(seed)
     lo_hz, hi_hz = belt_band_hz
@@ -149,11 +235,11 @@ def replay_sensor_array(
         rc_frac = float(np.clip(rng.normal(0.40, 0.14), 0.15, 0.78))
         rc_lag = float(np.clip(rng.normal(-0.14, 0.14), -0.45, 0.25))
         etco2 = float(np.clip(rng.normal(38.0, 3.2), 30.0, 48.0))
-        dead_sp = float(np.clip(rng.normal(0.15, 0.025), 0.09, 0.22))
+        dead_sp = float(np.clip(rng.normal(priors["dead_med"], priors["dead_sd"]), 0.05, 0.26))
         mri_gain = float(np.exp(rng.normal(math.log(1.2), 0.28)))
         cvr = float(np.clip(np.exp(rng.normal(math.log(0.45), 0.30)), 0.15, 1.4))
-        rsa_amp = float(np.clip(np.exp(rng.normal(math.log(2.0), 0.60)), 0.3, 10.0))
-        pwa_pct = float(np.clip(np.exp(rng.normal(math.log(3.6), 0.55)), 0.8, 14.0))
+        rsa_amp = float(np.clip(np.exp(rng.normal(priors["rsa_log_mu"], priors["rsa_log_sd"])), 0.15, 14.0))
+        pwa_pct = float(np.clip(np.exp(rng.normal(priors["pwa_log_mu"], priors["pwa_log_sd"])), 0.4, 15.0))
 
         if source == "airflow":
             q_draw = x.copy()
@@ -162,7 +248,7 @@ def replay_sensor_array(
             rc_draws.append(_zscore(v_rc) + 0.20 * _bandpass_noise(n, fs_out, rng))
             ab_draws.append(_zscore(v_ab) + 0.20 * _bandpass_noise(n, fs_out, rng))
         elif source == "dual_rip":
-            vt_l = float(np.clip(np.exp(rng.normal(math.log(0.48), 0.28)), 0.20, 1.15))
+            vt_l = float(np.clip(np.exp(rng.normal(math.log(priors["vt_med"]), priors["vt_log_sd"])), 0.15, 1.20))
             w_rc = float(np.clip(rng.normal(0.42, 0.10), 0.18, 0.70))
             v_raw = w_rc * c_z + (1.0 - w_rc) * a_z
             span = max(1e-6, float(np.percentile(v_raw, 95) - np.percentile(v_raw, 5)))
@@ -171,7 +257,7 @@ def replay_sensor_array(
             rc_draws.append(c_z + 0.08 * _bandpass_noise(n, fs_out, rng))
             ab_draws.append(a_z + 0.08 * _bandpass_noise(n, fs_out, rng))
         else:
-            vt_l = float(np.clip(np.exp(rng.normal(math.log(0.48), 0.28)), 0.20, 1.15))
+            vt_l = float(np.clip(np.exp(rng.normal(math.log(priors["vt_med"]), priors["vt_log_sd"])), 0.15, 1.20))
             if source == "ecg":
                 lag_s = float(rng.normal(0.15, 0.30))
                 latent_z = sig_r * np.interp(time_s - lag_s, time_s, w_z) + resid_sd * _bandpass_noise(n, fs_out, rng, 0.65)

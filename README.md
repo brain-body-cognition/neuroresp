@@ -62,7 +62,7 @@ Choose the command that matches your recording (each workflow is also available 
 | **Six-parameter motion file** | [neuroresp motion](docs/usage.md#motion-tracking-and-fd-decensoring) | Tracks breathing at short TRs and strips respiratory shifts from framewise displacement |
 | **Respiratory belt or dual-band RIP** | [neuroresp belt](docs/usage.md#hardware-belts) | Flags clipping and loose straps, sums paired RIP bands, and optionally segments four chest-wall states |
 | **Spirometer, pneumotachograph, or nasal cannula** | [neuroresp airflow](docs/usage.md#measure-direct-airway-flow) | Extracts breath landmarks, relative pauses, motor shape, and calibrated ventilation |
-| **Clipped belt + fMRI (+ optional ECG)** | [neuroresp fuse](docs/usage.md#hybrid-belt-and-mri-cycle-fusion) | Bridges clipped belt cycles and repairs clipped belt waveforms using MRI B0 and optional ECG |
+| **Clipped belt + fMRI (+ optional ECG)** | [neuroresp fuse](docs/usage.md#hybrid-belt-and-mri-cycle-fusion) | Bridges clipped belt cycles and repairs clipped belt waveforms with MRI B0 and optional ECG |
 | **MEG or EEG with ECG or head coils (Elekta cHPI, CTF HLC)** | [neuroresp meg](docs/usage.md#recover-breathing-from-meg-and-eeg) | Recovers breathing from QRS morphology, RSA, and continuous head-coil motion |
 | **Full BIDS study** | [neuroresp batch](docs/usage.md#batch-processing-and-slurm-arrays) | Discovers runs, executes locally or on Slurm, and builds cohort QC tables and plots |
 
