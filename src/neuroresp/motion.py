@@ -126,6 +126,22 @@ def separate_polarities(positive, negative) -> tuple[np.ndarray, np.ndarray]:
     return (p - n) / 2, (p + n) / 2
 
 
+def field_energy_share(field, rigid, *, axis=None) -> np.ndarray:
+    """Return the polarity-reversing energy fraction ||F||^2 / (||F||^2 + ||M||^2).
+
+    Pass axis=0 for two-component (2, n_axes) in-phase and quadrature
+    gain arrays returned by respiratory_gains(..., quadrature=True).
+    """
+    f, m = np.asarray(field, dtype=float), np.asarray(rigid, dtype=float)
+    if f.shape != m.shape or not (np.isfinite(f).all() and np.isfinite(m).all()):
+        raise ValueError("Field and rigid components must be finite with matching shapes")
+    f_energy = np.square(f) if axis is None else np.sum(np.square(f), axis=axis)
+    m_energy = np.square(m) if axis is None else np.sum(np.square(m), axis=axis)
+    total = f_energy + m_energy
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(total > 0, f_energy / total, np.nan)
+
+
 def displacement_to_ppb(displacement_mm, *, voxel_mm, pe_steps, effective_echo_spacing, larmor_mhz):
     """Field-equivalent PE displacement in ppb. Effective echo spacing is in seconds."""
     geometry = np.array([voxel_mm, pe_steps, effective_echo_spacing, larmor_mhz], dtype=float)
@@ -203,11 +219,14 @@ def _reference_segments(motion, reference, time, tr, band, edge, *, require_nati
 
 
 def respiratory_gains(motion, reference, tr_s, *, band_hz=(0.15, 0.50), edge=10,
-                      standardize_reference: bool = True):
-    """In-phase slopes per reference SD (default) or per native reference unit.
+                      standardize_reference: bool = True, quadrature: bool = False):
+    """Respiratory slopes per reference SD (default) or per native unit.
 
     The SD uses supported, edge-trimmed volumes. Opposite-polarity comparisons
     per native unit require matching reference units and polarity in both runs.
+    Set quadrature=True to return a (2, 6) array of in-phase and
+    orthogonalised Hilbert-quadrature slopes, capturing coupling at any
+    constant phase lag.
     """
     p = _motion(motion)
     time = _volume_times(len(p), tr_s)
@@ -218,7 +237,17 @@ def respiratory_gains(motion, reference, tr_s, *, band_hz=(0.15, 0.50), edge=10,
     b -= b.mean()
     if standardize_reference:
         b /= b.std()
-    return x.T @ b / (b @ b)
+    g_in = x.T @ b / (b @ b)
+    if not quadrature:
+        return g_in
+    q = np.concatenate([hilbert(b_seg).imag[edge:-edge] for _, b_seg, _ in segments])
+    q -= q.mean()
+    q -= (q @ b) / (b @ b) * b
+    q -= q.mean()
+    if standardize_reference:
+        q /= q.std()
+    g_qu = x.T @ q / (q @ q)
+    return np.vstack([g_in, g_qu])
 
 
 def framewise_displacement(motion, *, radius_mm=50.0, rotation_units="deg"):
@@ -400,6 +429,8 @@ def cli_run(argv=None):
     comparison_note = "Paired gains require matching reference units and polarity across runs."
     sep.add_argument("--standardize-reference", action="store_true",
                      help="Express gains per within-run reference SD (default: per native reference unit)")
+    sep.add_argument("--quadrature", action="store_true",
+                     help="Estimate 2D in-phase and orthogonalised Hilbert-quadrature gains (requires --references)")
     sep.add_argument("--references", nargs=2, type=Path, metavar=("POS_CSV", "NEG_CSV"),
                      help="Estimate each run's gains against its own respiratory reference. " + comparison_note)
     sep.add_argument("--tr", type=float, help="Volume TR for gain estimation")
@@ -494,12 +525,17 @@ def cli_run(argv=None):
             loaded = [_load_motion(path, args.rotation_units, args.format)
                       for path in (args.positive, args.negative)]
             motion_metadata = dict(positive=loaded[0][1], negative=loaded[1][1])
-            positive, negative = (respiratory_gains(motion, ref, args.tr, band_hz=args.band_hz,
-                                                    standardize_reference=args.standardize_reference)[None, :]
-                                  for (motion, _), ref in zip(loaded, args.references))
+            def _est(motion, ref):
+                g = respiratory_gains(motion, ref, args.tr, band_hz=args.band_hz,
+                                      standardize_reference=args.standardize_reference,
+                                      quadrature=args.quadrature)
+                return g if g.ndim == 2 else g[None, :]
+            positive, negative = (_est(motion, ref) for (motion, _), ref in zip(loaded, args.references))
         else:
             if args.standardize_reference:
                 parser.error("--standardize-reference requires --references")
+            if args.quadrature:
+                parser.error("--quadrature requires --references")
             positive, negative = (np.loadtxt(path, ndmin=2) for path in (args.positive, args.negative))
         field, rigid = separate_polarities(positive, negative)
         row, col = np.indices(field.shape)
@@ -510,8 +546,15 @@ def cli_run(argv=None):
         out.mkdir(exist_ok=True, parents=True)
         if args.references:
             summary.update(standardize_reference=args.standardize_reference,
+                           quadrature=args.quadrature,
                            gain_scale="per within-run reference SD" if args.standardize_reference else "per native reference unit",
                            reference_note=comparison_note)
+            if args.quadrature:
+                shares = field_energy_share(field, rigid, axis=0)
+                summary["field_energy_share"] = {
+                    name: (None if np.isnan(val) else float(val))
+                    for name, val in zip(_MOTION_COLUMNS, shares)
+                }
         table.to_csv(out / "components.tsv", sep="\t", index=False)
     else:
         geometry = dict(voxel_mm=args.voxel_mm, pe_steps=args.pe_steps,

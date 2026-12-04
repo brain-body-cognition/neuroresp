@@ -7,8 +7,9 @@ import pandas as pd
 import pytest
 
 from neuroresp.motion import (censor_mask, cli_run, decensor, displacement_to_ppb,
-                              framewise_displacement, load_motion, respiratory_gains,
-                              separate_polarities, track_breaths_from_motion)
+                              field_energy_share, framewise_displacement, load_motion,
+                              respiratory_gains, separate_polarities,
+                              track_breaths_from_motion)
 from neuroresp.types import RespSeries
 
 
@@ -53,6 +54,40 @@ def test_matched_polarities_and_gains():
     np.testing.assert_allclose(even, rigid, atol=.001)
     with pytest.raises(ValueError, match="paired"):
         separate_polarities(gains[0][:2], gains[1])
+
+
+def test_quadrature_gains_and_field_energy_share(tmp_path):
+    tr = 0.72
+    t = (np.arange(950) + 0.5) * tr
+    ref = np.sqrt(2) * np.sin(2 * np.pi * 0.28 * t)
+    f_lag = np.sqrt(2) * np.sin(2 * np.pi * 0.28 * t + np.pi / 3)
+    m_lag = np.sqrt(2) * np.sin(2 * np.pi * 0.28 * t - np.pi / 4)
+    pos = np.zeros((len(t), 6))
+    neg = np.zeros((len(t), 6))
+    pos[:, 0] = 0.12 * f_lag
+    neg[:, 0] = -0.12 * f_lag
+    pos[:, 2] = 0.08 * m_lag
+    neg[:, 2] = 0.08 * m_lag
+    g_pos = respiratory_gains(pos, ref, tr, quadrature=True)
+    g_neg = respiratory_gains(neg, ref, tr, quadrature=True)
+    assert g_pos.shape == (2, 6)
+    odd, even = separate_polarities(g_pos, g_neg)
+    shares = field_energy_share(odd, even, axis=0)
+    assert shares[0] > 0.999
+    assert shares[2] < 0.001
+    assert np.isnan(shares[1])
+    ref_csv = tmp_path / "ref.csv"
+    pd.DataFrame({"time_s": t, "respiration_mm": ref}).to_csv(ref_csv, index=False)
+    p_file, n_file = tmp_path / "pos.txt", tmp_path / "neg.txt"
+    np.savetxt(p_file, pos)
+    np.savetxt(n_file, neg)
+    out = tmp_path / "sep_quad"
+    assert cli_run(["separate", str(p_file), str(n_file), "--references", str(ref_csv), str(ref_csv),
+                    "--tr", str(tr), "--quadrature", "--out", str(out)]) == 0
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["quadrature"] is True
+    assert summary["field_energy_share"]["trans_x"] > 0.999
+    assert summary["field_energy_share"]["trans_z"] < 0.001
 
 
 @pytest.mark.parametrize("voxel, steps, spacing, larmor, displacement", [

@@ -34,8 +34,11 @@ _modules = {
     "fuse_cycles": "fuse",
     "fuse_waveforms": "fuse",
     "decensor": "motion",
+    "field_energy_share": "motion",
     "framewise_displacement": "motion",
+    "respiratory_gains": "motion",
     "separate_polarities": "motion",
+    "track_breaths_from_motion": "motion",
     "displacement_to_ppb": "motion",
 }
 __all__ = [
@@ -55,6 +58,7 @@ __all__ = [
     "discover_bids_runs",
     "displacement_to_ppb",
     "extract_from_raw",
+    "field_energy_share",
     "framewise_displacement",
     "fuse_cycles",
     "fuse_waveforms",
@@ -66,6 +70,7 @@ __all__ = [
     "respiration_from_chpi",
     "respiration_from_ecg",
     "respiration_from_hlc",
+    "respiratory_gains",
     "run_extraction",
     "segment_belt_states",
     "segment_breaths",
@@ -75,6 +80,7 @@ __all__ = [
     "simulate_two_pool_co2",
     "solve_lung_mechanics",
     "summarize_respiration",
+    "track_breaths_from_motion",
 ]
 
 
