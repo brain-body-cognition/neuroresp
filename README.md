@@ -47,7 +47,7 @@ Every method relies on signal physics with no training data, writing breath tabl
 - **Echo-1 multi-echo extension for `tedana` cleanup (`denoise`):** Multi-echo ICA removes focal motion while leaving fast and slow respiratory T2* variance inside accepted components (Power et al., 2018; DuPre et al., 2021). Applying sub-TR extraction to the nearly BOLD-free first echo (`TE ≈ 10–14 ms`) yields a respiratory trace directly from the scan, which `neuroresp` projects orthogonal to rejected components (Lindquist et al., 2019).
 - **Belt QC, chest-wall states, and direct airflow (`belt`, `airflow`):** Routine belt pipelines often bridge dropouts and clipped sighs, distorting multi-run samples (Power et al., 2020). `neuroresp` separates rail clipping from loose straps, withholds sigh rates when clipping occurs, adds four-state chest-wall segmentation and dual-band RIP summing for DC belts, and defines airflow pauses relative to each breath's peak flow.
 - **ECG and head-coil breathing in MEG and EEG (`meg`):** Heart-rate estimators lose accuracy as respiratory sinus arrhythmia fades with age. `neuroresp` combines heartbeat QRS shape (Moody et al., 1985) with whitened spectral fusion, a physical modulation check, and RSA sign orientation (Yasuma & Hayano, 2004) to keep belt-level rate accuracy in older adults. It also recovers breathing from Elekta `cHPI` and CTF `HLC` head-position coils.
-- **Multi-sensor simulation from one ground truth (`simulate`):** Clinical physiology engines (Pulse, BioGears) use heavy C++ circuits for ventilator modelling, while psychophysiology packages generate simple periodic waves without lung mechanics or scanner physics. In roughly 200 ms of pure NumPy and SciPy, `neuroresp simulate` couples quiet-rest lung and Konno-Mead chest-wall mechanics (or exact analytic cycles, or recorded spirometry via `simulate_sensors_from_flow`) to airflow, nasal pressure, CO2 capnography, sleep thermistors, dual-band RIP, clipped AC belts, thoracic impedance, ECG, PPG, MEG head coils, MRI field shifts, and delayed BOLD CO2 waves ([Simulation Model](docs/simulation.md)).
+- **Simulate how the same breaths look across sensors (`simulate`):** One lightweight physics model drives paired airflow, nasal pressure, capnography, sleep thermistor, chest and abdomen bands, clipped scanner belts, thoracic impedance, ECG, finger pulse, MEG head coils, and fMRI signals from the same underlying breaths—or replays your own recorded spirometry through the same sensors ([Simulation Model](docs/simulation.md), [live browser simulator](https://shanelindsay.github.io/explainers/breathing-simulator/)).
 
 ## Commands
 
@@ -98,26 +98,28 @@ See [Simulation Model](docs/simulation.md) for how the lung core and sensor adap
 
 ---
 
-## Simulate lung mechanics and coupled sensors (`neuroresp simulate`)
+## Simulate breathing across sensors (`neuroresp simulate`)
 
-Clinical physiology engines (Pulse, BioGears) target heavy C++ ventilator modelling, while psychophysiology libraries generate simple periodic waves without lung mechanics, chest-wall hysteresis, or scanner artefacts. In roughly 200 ms of pure NumPy and SciPy, `neuroresp simulate` drives a quiet-rest nonlinear Rohrer–RC lung (with optional two-unit ventilation heterogeneity) and a volume-conserving Konno–Mead chest wall to emit **12 coupled recordings from one ground truth**: calibrated airflow, nasal pressure, dead-space CO₂ capnography (square wave at rest, rising shark-fin under airway narrowing), sleep thermistor, paired chest and abdomen RIP, clipped AC belt, thoracic impedance, ECG and finger PPG on a shared RSA and Mayer-wave beat clock, MEG head coils, sub-TR and volume MRI shifts, and delayed cortical BOLD CO₂ waves.
+The same breath looks very different depending on how you record it. A deep sigh doubles lung volume on an airflow meter while flattening off at the ceiling of a scanner belt; a breath hold stays flat on chest straps while an AC belt drifts back towards zero; fast breathing at a slow MRI repetition time folds into a false slow rhythm.
+
+`neuroresp simulate` models one breathing person—air moving in and out of elastic lungs, shared between the chest and abdomen, alongside a heartbeat that speeds up and slows down with each breath—and generates 12 matching recordings on the same clock in pure NumPy and SciPy. Because the true breath timing and depth are known, you can test analysis pipelines, inspect hardware artefacts, or pass your own recorded airflow through the same sensors with `simulate_sensors_from_flow()`.
 
 **[Try the interactive 3D breathing simulator in your browser →](https://shanelindsay.github.io/explainers/breathing-simulator/)**
 
-[![Interactive 3D respiratory mechanics and multi-sensor simulator](https://raw.githubusercontent.com/shanelindsay/neuroresp/main/docs/figures/readme_simulator_live.gif)](https://shanelindsay.github.io/explainers/breathing-simulator/)
+[![Interactive 3D breathing and multi-sensor simulator](https://raw.githubusercontent.com/shanelindsay/neuroresp/main/docs/figures/readme_simulator_live.gif)](https://shanelindsay.github.io/explainers/breathing-simulator/)
 
-*Live browser port of `simulate_respiration` with interactive 3D anatomy, 2D cutaway, and bell-jar views across 13 rest, airway-narrowing, stiff-lung, and sleep presets (including Cheyne–Stokes central apnoea and 180° paradoxical obstructive sleep apnoea). Every view exports the exact matching Python call.*
+*Explore 13 breathing states—from quiet rest and slow deep breathing to airway narrowing, stiff lungs, and sleep apnoea—across an interactive 3D anatomy view and live sensor traces, then copy the matching Python call.*
 
 ```sh
-# Resting airway narrowing with shark-fin capnography and paired ribcage/abdomen RIP
+# Airway narrowing with sloped CO2 capnography and paired chest/abdomen bands
 neuroresp simulate --out demo-narrow --preset moderate_bronchoconstriction --duration-s 90 \
   --sigh-times 25 --belt-clip-quantile 0.92
 
-# Obstructive sleep apnoea (closed airway, 180-degree paradoxical chest-abdomen effort, arousal gasps)
+# Obstructive sleep apnoea (closed airway, opposite chest and abdomen movement, recovery gasps)
 neuroresp simulate --out demo-osa --preset obstructive_apnoea --duration-s 90
 ```
 
-You can also pass any recorded calibrated spirometry trace straight through the Konno–Mead chest-wall split and all 12 sensor adapters in Python using `simulate_sensors_from_flow(flow_l_s, fs)`. See [Simulation Model](docs/simulation.md) for the physics, equations, and comparison with 30 real quiet-rest adults.
+See [Simulation Model](docs/simulation.md) for the underlying equations and comparison with 30 real quiet-rest recordings.
 
 ---
 
