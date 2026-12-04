@@ -2,15 +2,15 @@
 
 Most commands in `neuroresp` work backwards from recorded brain scans, belts, ECG, or airflow to estimate how someone was breathing. The simulator runs in the forward direction: it starts from one underlying breathing trace and generates paired recordings across airway, chest-wall, cardiac, and neuroimaging sensors on shared clocks. Known breath timing, volume, and mechanical state make it clear which waveform features come from the body and which come from measurement hardware.
 
-Clinical physiology engines such as Pulse and BioGears use large C++ whole-body circuits built for ventilators and intensive-care haemodynamics, while psychophysiology libraries such as NeuroKit2 generate simple periodic waveforms without lung mechanics, chest-wall hysteresis, or scanner physics. `neuroresp` runs a two-minute simulation in roughly 200 ms of pure NumPy and SciPy, coupling quiet-rest lung and chest-wall mechanics directly to clinical monitors, wearables, belts, MEG head coils, and fMRI signals from one shared ground truth.
+Whole-body engines such as Pulse and BioGears target clinical haemodynamics in C++, while psychophysiology tools such as NeuroKit2 generate simple periodic waveforms without lung mechanics or scanner physics. `neuroresp` sits between them: pure NumPy and SciPy code that runs a two-minute multi-sensor recording in about 200 ms, linking a quiet-rest mechanical lung to airway, belt, cardiac, MEG, and fMRI outputs.
 
-This page explains how the simulator is structured and what physical mechanisms it captures. Try it interactively in your browser at the [interactive breathing simulator](https://shanelindsay.github.io/explainers/breathing-simulator/), see [Usage](usage.md#simulate-coupled-multi-sensor-breathing) and [Simulation outputs](outputs.md#simulation-outputs) for CLI options and file layouts, or read [Tutorial 5: Simulating lung mechanics and coupled breathing sensors](tutorials/lung-mechanics-and-sensors.md) and [Tutorial 6: Cross-sensor replay, waveform rescue, and two-pool CO₂](tutorials/cross-sensor-replay-and-fusion.md).
+This page covers the structure of the simulator and the mechanisms it models. You can also try the [interactive breathing simulator](https://shanelindsay.github.io/explainers/breathing-simulator/) in a browser, check [Usage](usage.md#simulate-coupled-multi-sensor-breathing) and [Simulation outputs](outputs.md#simulation-outputs) for CLI options and file layouts, or work through [Tutorial 5: Simulating lung mechanics and coupled breathing sensors](tutorials/lung-mechanics-and-sensors.md) and [Tutorial 6: Cross-sensor replay, waveform rescue, and two-pool CO₂](tutorials/cross-sensor-replay-and-fusion.md).
 
 ---
 
 ## Architecture
 
-The simulator separates respiratory physiology from measurement hardware inside `src/neuroresp/sim/`. Named presets (`sim/presets.py`), the lung and chest-wall physical plant (`sim/mechanics.py`), stochastic drive generation (`sim/drive.py`), and forward sensor adapters (`sim/sensors.py`, `sim/api.py`) carry zero neuroimaging imports; each sensor adapter reads only the physical quantity that instrument responds to.
+The simulator lives in `src/neuroresp/sim/` and keeps respiratory physiology separate from measurement hardware. Presets (`presets.py`), lung and chest-wall mechanics (`mechanics.py`), breath-by-breath drive (`drive.py`), and sensor adapters (`sensors.py`, `api.py`) have no neuroimaging dependencies, and each sensor reads only the physical variable its real instrument responds to.
 
 ```mermaid
 flowchart LR
@@ -28,14 +28,14 @@ flowchart LR
     end
 ```
 
-Two waveform engines and two external entry points feed this shared sensor layer:
+Two waveform engines and four replay or gas-exchange entry points share this framework:
 
-- **`analytic` engine (default):** Builds volume-balanced, smooth flow lobes with exact zero-flow pauses. It is well suited to unit tests, quickstarts, and illustrating hardware artefacts when clean analytical landmarks are helpful.
-- **`mechanics` engine:** Drives a mechanical lung and a two-compartment chest wall with smooth inspiratory muscle effort, producing asymmetric flow, passive elastic recoil, dynamic hyperinflation, and ribcage-abdomen phase lag.
-- **External drive (`solve_lung_mechanics`):** Accepts any custom or learned inspiratory effort curve directly, bypassing the built-in quiet-rest drive generator.
-- **Real-airflow replay (`simulate_sensors_from_flow`):** Takes a recorded calibrated spirometry trace, removes slow baseline drift if requested, and passes it through the chest-wall split and sensor adapters.
-- **Sensor-array replay (`replay_sensor_array`):** Anchors the breathing clock to one recorded sensor (airflow, belt, dual RIP, capnogram, or ECG) and generates 5th–95th percentile intervals across the remaining sensors, with optional age, sex, height, and BMI priors (`sim/replay.py`).
-- **Two-pool CO₂ and BOLD model (`simulate_two_pool_co2`):** Tracks alveolar CO₂ and a slower blood and tissue buffer from airway flow beyond dead space, producing continuous arterial PaCO₂ and a delayed cortical BOLD trace (`sim/gas.py`).
+- **`analytic` engine (default):** Builds smooth, volume-balanced flow lobes with exact zero-flow pauses. Useful for unit tests, quickstarts, and showing hardware artefacts against clean landmarks.
+- **`mechanics` engine:** Drives a mechanical lung and two-compartment chest wall with inspiratory muscle effort, producing asymmetric flow, passive recoil, dynamic hyperinflation, and ribcage-abdomen phase lag.
+- **External drive (`solve_lung_mechanics`):** Accepts any custom inspiratory effort curve directly, bypassing the built-in drive generator.
+- **Real-airflow replay (`simulate_sensors_from_flow`):** Takes a recorded calibrated spirometry trace, optionally removes slow baseline drift, and passes it through the chest-wall split and sensor adapters.
+- **Sensor-array replay (`replay_sensor_array`):** Anchors the breathing clock to one recorded sensor (airflow, belt, dual RIP, capnogram, or ECG) and draws 5th–95th percentile envelopes for the remaining sensors, with optional age, sex, height, and BMI priors (`sim/replay.py`).
+- **Two-pool CO₂ and BOLD model (`simulate_two_pool_co2`):** Tracks alveolar CO₂ and a slower blood-and-tissue store from airway flow beyond dead space, producing continuous arterial PaCO₂ and a delayed cortical BOLD trace (`sim/gas.py`).
 
 ---
 
@@ -47,17 +47,17 @@ The mechanics engine models quiet resting tidal breathing with passive expiratio
 
 During quiet breathing, the diaphragm and ribcage muscles contract smoothly to draw air in, then relax gradually over the start of expiration. In healthy adults, this post-inspiratory braking slows early elastic recoil so peak expiratory flow arrives partway through expiration, followed by pure passive emptying and a brief quiet pause before the next breath (Albanese et al., 2016; Bates, 2009).
 
-Real resting breathing also wanders gently from breath to breath and across minutes. The controller models both timescales: neighbouring breaths share modest timing persistence (`ar1_phi`, default 0.25) and stronger depth persistence (`ar1_phi_depth`, default 0.50, calibrated against multi-cohort resting recordings; manuscript in preparation), while a slow broadband drift (`drift_amp_frac`) creates natural minute-scale waves in respiratory variation across longer recordings. Inspiratory effort shape (`insp_drive_exp`, default 0.60) varies inspiratory peak timing (`tPTIF/Ti`) and plateau flatness independently of airway resistance.
+Resting breathing also wanders from breath to breath and across minutes. Neighbouring breaths share modest timing persistence (`ar1_phi`, default 0.25) and stronger depth persistence (`ar1_phi_depth`, default 0.50), while a slow drift (`drift_amp_frac`) produces minute-scale waves in ventilation across longer runs. Inspiratory effort shape (`insp_drive_exp`, default 0.60) controls inspiratory peak timing (`tPTIF/Ti`) and plateau flatness separately from airway resistance.
 
-Planted events follow simple physical rules. Sighs deepen a single breath, lengthen its expiratory pause, and make the next recovery breath slightly shallower. Peak breath holds and brief swallows (~0.6 s) close the glottis, freezing airway flow at zero while lung volume stays trapped, then reopen smoothly so elastic recoil resumes without an abrupt step.
+Planted events follow simple physical rules. Sighs deepen one breath, lengthen its expiratory pause, and make the following breath slightly shallower. Peak breath holds and brief swallows (~0.6 s) close the glottis, holding flow at zero while lung volume stays trapped, then reopen smoothly so elastic recoil resumes without a step.
 
-By default, peak inspiratory effort scales automatically so steady-state tidal volume matches `vt_l`, reflecting a respiratory controller that increases effort to defend ventilation under modest load. Passing `peak_pmus_cmh2o` holds inspiratory effort fixed so changes in resistance or compliance alter delivered tidal volume directly.
+By default, peak inspiratory effort scales automatically to keep steady-state tidal volume at `vt_l`, as a controller defending ventilation under modest load would. Passing `peak_pmus_cmh2o` holds effort fixed so changes in resistance or compliance alter delivered tidal volume directly.
 
 ### 2. Airway resistance and lung compliance
 
 Once inspiratory effort builds, airflow depends on two opposing physical forces: airway resistance slows air moving in and out, while the elastic recoil of the lungs and chest wall pulls volume back toward rest (Otis et al., 1956; Mead, 1961; Bates, 2009). Together, resistance and compliance set the passive emptying time constant of the lung. Stiff, low-compliance lungs hold less air for a given effort and empty quickly; high-resistance or highly compliant lungs empty slowly with a long tapering tail.
 
-During expiration, small airways also narrow as lung volume falls toward resting level. Higher expiratory resistance (`exp_resistance_ratio`) and gentle narrowing near low lung volumes (`volume_resistance_slope`) reproduce the main resting tidal signs of mild-to-moderate bronchoconstriction directly from the mechanics. Peak expiratory flow shifts earlier in expiration (lower tPTEF/Te), the expiratory flow-volume curve scoops inward near the bottom of the breath, and the natural end-expiratory pause shrinks. When passive emptying takes longer than the time left before the next breath, air remains trapped at end expiration and resting lung volume climbs, producing dynamic hyperinflation (`end_exp_volume_l` > 0).
+Small airways also narrow during expiration as lung volume falls toward rest. Raising expiratory resistance (`exp_resistance_ratio`) and low-volume narrowing (`volume_resistance_slope`) produces the main resting signs of mild-to-moderate bronchoconstriction: peak expiratory flow arrives earlier (lower `tPTEF/Te`), the flow-volume loop scoops inward near the bottom of the breath, and the end-expiratory pause shrinks. When passive emptying outlasts the gap before the next breath, air stays trapped at end expiration and resting lung volume climbs, producing dynamic hyperinflation (`end_exp_volume_l` > 0).
 
 ### 3. Ribcage and abdomen movement
 
@@ -69,33 +69,31 @@ Posture shifts how much each compartment carries, from abdomen-heavier breathing
 
 ## Forward sensor layer
 
-Each sensor adapter reads only the physiological variable its real instrument couples to, keeping hardware behaviour distinct from lung mechanics.
+The table below summarises how each layer turns lung and chest-wall state into an instrument signal.
 
 | Layer | Observed signal feature | Mechanism in the simulator |
 | :--- | :--- | :--- |
 | **Lung & drive core** | Asymmetric emptying, lower tPTEF/Te, dynamic hyperinflation | Passive RC recoil, post-inspiratory braking, and expiratory or low-volume resistance |
-| **Lung & drive core** | Post-sigh pause, swallows, minute-scale ventilation waves | Breath-to-breath persistence, broadband slow drift, sigh recovery, and glottic closures |
+| **Lung & drive core** | Post-sigh pause, swallows, minute-scale waves | Breath-to-breath persistence, slow drift, sigh recovery, and glottic closures |
 | **Chest-wall core** | Single-belt turnaround offset against airway zero-flow | Ribcage-abdomen phase exchange whose sum conserves total lung volume |
-| **Airway adapter** | Distorted nasal cannula shape, oral-breathing attenuation, and zero offset | Quadratic flow-to-pressure response on `(1 − oral_leak_frac) · Q` plus sensor noise, leaving total flow and chest-wall excursion unchanged |
-| **Capnography adapter** | Anaesthesia CO2 square wave, baseline EtCO2 level, sidestream tubing lag, and asthmatic shark-fin slope | Branched anatomical dead-space washout (shared trachea + parallel fast/slow lobar branches) with tunable `etco2_mmhg`, two-unit sequential emptying (`ventilation_heterogeneity`), and sidestream delay (`capno_delay_s`) |
-| **Thermistor adapter** | Rounded sleep-lab waveform with phase lag | First-order thermal lag (`thermistor_tau_s` ≈ 0.7 s) smoothing fine flow shape while retaining breath rate |
-| **Belt adapter** | Hold decay, flat clipped sighs, frozen dropouts | Single abdominal band through an AC high-pass filter, upper-rail clipping, and loose-strap freeze windows |
-| **DC RIP & motion** | Gentle strap creep on holds; head-fidget spikes on MRI/MEG/PPG | Subtle viscoelastic relaxation and ~3 mL cardiogenic micro-ripple on DC RIP when `noise_level > 0` (preserving exact `lung_volume_l`); `motion_intervals_s` injects non-respiratory nodding into MRI, MEG, PPG, and impedance |
-| **Thoracic impedance adapter** | Bedside monitor breathing with cardiac interference | Ribcage impedance excursion plus systolic cardiogenic dips synced to the shared cardiac beat clock |
-| **Cardiac adapters** | Age-related RSA loss, ~0.1 Hz Mayer-wave confounds, and tunable inspiratory pulse-height dips | One shared lung- and Mayer-wave-modulated beat clock driving QRS-amplitude ECG (Moody et al., 1985; Yasuma & Hayano, 2004) and finger PPG with tunable `ppg_pwa_scale` pulse-amplitude dips (pulsus paradoxus; damped in `healthy_ageing`), dynamic PTT, and vasomotor baseline wander (Charlton et al., 2017) |
-| **MEG head-coil adapter** | Subtle AP and pitch nodding with postural drift | Lung-volume coupling into `meg_chpi_ap_mm` and lagged `meg_chpi_pitch_deg` plus micro-ballistocardiographic pulses |
+| **Airway adapter** | Distorted nasal cannula shape, oral-leak drop, zero offset | Quadratic flow-to-pressure response on `(1 − oral_leak_frac) · Q` plus noise, leaving total flow and chest-wall movement unchanged |
+| **Capnography adapter** | Square-wave CO2, EtCO2 level, tubing lag, shark-fin slope | Branched dead-space washout with tunable `etco2_mmhg`, two-unit emptying (`ventilation_heterogeneity`), and sidestream delay (`capno_delay_s`) |
+| **Thermistor adapter** | Rounded sleep-lab trace with phase lag | First-order thermal lag (`thermistor_tau_s` ≈ 0.7 s) that smooths flow shape while keeping breath rate |
+| **Belt adapter** | Hold decay, clipped sighs, flat dropouts | Single abdominal band through an AC high-pass filter, upper-rail clipping, and loose-strap freezes |
+| **DC RIP & motion** | Slight strap creep on holds; fidget spikes on MRI, MEG, PPG | Mild viscoelastic drift and ~3 mL cardiac ripple on DC RIP when `noise_level > 0`; `motion_intervals_s` injects non-respiratory movement into MRI, MEG, PPG, and impedance |
+| **Thoracic impedance adapter** | Bedside respiratory trace with cardiac ripple | Ribcage excursion plus beat-locked systolic dips from the shared cardiac clock |
+| **Cardiac adapters** | RSA, ~0.1 Hz Mayer waves, inspiratory pulse-height dips | Shared beat clock modulated by lung volume and Mayer waves, driving QRS-modulated ECG (Moody et al., 1985; Yasuma & Hayano, 2004) and finger PPG with `ppg_pwa_scale` pulsus paradoxus, dynamic PTT, and baseline wander (Charlton et al., 2017) |
+| **MEG head-coil adapter** | Small AP and pitch nodding with postural drift | Volume-coupled `meg_chpi_ap_mm` and lagged `meg_chpi_pitch_deg`, plus small ballistocardiographic pulses |
 | **MRI adapter** | Slow-TR aliasing and scan-polarity sign flips | Total lung volume scaled to signed phase-encoding shift (Raj et al., 2001; Power et al., 2019), sampled on whole-volume (1/TR) and sub-TR shot clocks |
-| **BOLD CO2 adapter** | Delayed cortical BOLD trough 8–15 s after deep sighs | Rolling 6 s respiratory variation (RV) convolved with the Birn et al. (2008) Respiration Response Function on the volume clock |
+| **BOLD CO2 adapter** | Delayed cortical BOLD dip 8–15 s after deep sighs | Rolling 6 s respiratory variation (RV) convolved with the Birn et al. (2008) Respiration Response Function on the volume clock |
 
-Because the sensor layer reads only the shared physiological state, `simulate_sensors_from_flow()` lets you run recorded spirometry straight through the Konno-Mead split and any chosen hardware artefact.
+`simulate_sensors_from_flow()` reuses these same adapters on recorded spirometry, passing real airflow straight through the Konno-Mead split and any chosen hardware artefacts.
 
 ---
 
 ## Physiological dimensions and simulator parameters
 
-Most respiratory simulators either expose dozens of ventilator-circuit settings or reduce breathing to a single sine wave. The parameters in `neuroresp` are organised around the main, largely distinct dimensions of spontaneous human breathing identified in ongoing multi-cohort empirical work combining factor analysis, multi-day and multi-year test-retest checks, and paired-sensor comparisons (manuscripts in preparation).
-
-A central lesson from that work is that quiet human breathing does not collapse onto one fast-versus-slow axis, and different sensor classes see different slices of the physiology. Single effort belts, MRI field shifts, and ECG capture rhythm, variability, slow depth waves, and cardiac coupling reasonably well, whereas absolute volume, direct airway contour shape, airway load, expired gas levels, and breathing route sit mostly outside what a single belt can recover. Grouping the simulator's parameters by physiological domain makes those sensor boundaries explicit and testable.
+Parameters are grouped into five physiological domains so it is clear which sensors can observe each trait. Single belts, MRI field shifts, and ECG track pace, timing variability, slow depth waves, and cardiac coupling. Absolute tidal volume, direct airway flow shape, airway load, expired CO2, and nasal-versus-oral route mostly require airflow, dual RIP, or capnography.
 
 | Domain | Physiological dimension | `neuroresp` simulator parameter(s) | Primarily observable in |
 | :--- | :--- | :--- | :--- |
@@ -115,7 +113,7 @@ A central lesson from that work is that quiet human breathing does not collapse 
 | **Cardiorespiratory coupling** | Respiratory sinus arrhythmia (RSA) and Mayer waves | `heart_rate_bpm`, `rsa_amp_bpm`, `mayer_amp_bpm` | ECG and PPG beat intervals paired with breathing |
 | **Cardiorespiratory coupling** | Peripheral pulse-wave amplitude (PWA) | `ppg_pwa_scale` | Finger PPG pulse height (distinct from heart-rate RSA) |
 
-Within-session states that depend strongly on posture, hardware placement, or external task demands—such as left-right nasal cycle switching, closed-loop chemoreflex feedback, and task-evoked respiratory mobilisation—are intentionally kept outside the default quiet-rest core so the parameter set stays compact and interpretable.
+Closed-loop chemoreflex control, nasal-cycle switching, and task-paced breathing sit outside the default quiet-rest core.
 
 ---
 
@@ -127,13 +125,13 @@ To check how closely the simulator matches real resting breathing, we compared `
 
 *Figure 1. Phase-aligned average breath shapes across 30 real quiet-rest adults (blue median with 25–75% IQR and 10–90% envelope) overlaid with `analytic` (dashed grey), `mechanics: quiet_rest` (teal), and `mechanics: mild_bronchoconstriction` (orange). Panels show normalised airway flow (A), lung volume (B), tidal flow–volume loops (C), and normalised ribcage versus abdomen excursion (D).*
 
-The direct overlay shows both what a textbook single-compartment RC lung gets right and where it deliberately simplifies human quiet rest. Across inspiration (0–40% of the cycle), `quiet_rest` tracks the real human median closely in both flow and volume, whereas the symmetric `analytic` lobe peaks too late. On expiration, `quiet_rest` matches the timing of peak expiratory flow and the natural end-expiratory pause while showing a noticeably sharper, larger passive recoil peak than real CPAP quiet rest (−1.47 vs. −0.73 relative to inspiratory peak). That gap reflects two features kept outside the single-compartment textbook equations: real humans actively flatten quiet expiration through laryngeal and neuromuscular braking, and the PhysioNet CPAP Venturi mask adds apparatus resistance plus a near-zero deadband. In `mild_bronchoconstriction`, elevated low-volume airway resistance and two-unit heterogeneity shift peak expiratory flow earlier and scoop the low-volume tail.
+Across inspiration (0–40% of the cycle), `quiet_rest` tracks the real human median closely in both flow and volume, whereas the symmetric `analytic` wave peaks too late. On expiration, `quiet_rest` matches peak expiratory timing and the end-expiratory pause, but its passive recoil peak is sharper and taller than the CPAP cohort (−1.47 vs. −0.73 relative to the inspiratory peak). Two effects account for that difference: real subjects flatten quiet expiration through laryngeal and muscular braking, and the CPAP Venturi mask adds apparatus resistance and a low-flow deadband. In `mild_bronchoconstriction`, elevated low-volume resistance and two-unit heterogeneity pull peak expiratory flow earlier and scoop the low-volume tail.
 
 ![Empirical distribution check across six breath-shape and chest-wall metrics](figures/sim_vs_real_distributions.png)
 
 *Figure 2. Six breath-shape and thoracoabdominal metrics extracted with `analyse_airflow()` across all 30 real CPAP adults (blue dots; open circles mark the two participants with self-reported controlled asthma) alongside `analytic`, `mechanics: quiet_rest`, and `mechanics: mild_bronchoconstriction`.*
 
-Across the 30-adult cohort, textbook `quiet_rest` lands inside the empirical interquartile range for expiratory peak timing (`tPTEF/Te` = 0.35 vs. real median 0.36, IQR 0.29–0.43), inspiratory peak timing (`tPTIF/Ti` = 0.38 vs. 0.39, IQR 0.33–0.44), end-expiratory pause fraction (0.21 vs. 0.16, IQR 0.13–0.21), and signed chest–abdomen phase (−12.5° vs. −19.3°, IQR −33.2° to −11.0°, abdomen leading ribcage), while staying sharper on expiratory contour flatness (0.54 vs. 0.70, IQR 0.65–0.73) for the pure passive recoil reason shown in Figure 1. Both participants with controlled asthma sit inside the healthy resting distribution on every metric, which is why the presets are named after mechanical regimes.
+Across the 30 adults, `quiet_rest` falls inside the empirical interquartile range for inspiratory and expiratory peak timing (`tPTIF/Ti` and `tPTEF/Te`), end-expiratory pause fraction, and chest–abdomen phase (abdomen leading ribcage). The main gap is expiratory contour flatness (0.54 vs. real median 0.70), which comes from the sharper passive recoil peak in Figure 1. Both participants with controlled asthma fall inside the healthy resting range on every metric, so presets label mechanical states directly.
 
 ### Calibration status across model components and sensors
 
@@ -146,7 +144,7 @@ Across the 30-adult cohort, textbook `quiet_rest` lands inside the empirical int
 | **Sleep thermistor (`thermistor`)** | Textbook ~0.7 s first-order thermal lag | Check thermal lag constant and amplitude distortion against paired polysomnography thermistor and nasal-pressure recordings |
 | **Chest ECG (`ecg`)** | QRS tilt, RSA, and ~0.1 Hz Mayer waves checked against `neuroresp meg` rate recovery | Calibrate age-stratified QRS-modulation depth and Mayer-wave variance against resting ECG across the adult lifespan |
 | **Finger PPG (`ppg`)** | Textbook systolic/dicrotic template with RSA, `P_mus`-linked pulsus paradoxus, and dynamic PTT | Check pulse-amplitude modulation across instruments and recording conditions |
-| **Thoracic impedance** | The beat-locked coefficient is 0.025 Ω. In a 19-record [BIDMC bedside sample](https://physionet.org/content/bidmc/1.0.0/), 18 usable ripple estimates had a median of 6.6% of respiratory excursion. The previous 0.08 Ω setting produced 28.8% in simulation. | The monitor gives a relative ripple target. Absolute impedance gain depends on hardware and electrode placement |
+| **Thoracic impedance** | Beat-locked cardiac ripple coefficient (0.025 Ω) calibrated to a 6.6% median ripple across 18 usable [BIDMC bedside records](https://physionet.org/content/bidmc/1.0.0/) | The monitor gives a relative ripple target; absolute impedance gain depends on hardware and electrode placement |
 | **MEG head coils (`meg_chpi_*`)** | Volume-coupled AP shift, lagged pitch nodding, micro-BCG, and slow postural drift | Calibrate displacement-per-litre gains, phase offsets, and fidget bursts against Elekta cHPI and CTF HLC MEG cohorts |
 | **fMRI PE shift & delayed BOLD (`mri_*`, `bold_rv_rrf`)** | Ideal signed B0 PE displacement on dual clocks + rolling 6 s RV convolved with Birn et al. (2008) RRF | Uncalibrated idealised imaging traces; omit 3D registration noise, head-motion mixing, and regional BOLD heterogeneity |
 
@@ -154,12 +152,12 @@ Across the 30-adult cohort, textbook `quiet_rest` lands inside the empirical int
 
 ## Scope and limits
 
-The mechanics engine stays compact and fast in pure NumPy and SciPy by focusing strictly on quiet resting breathing:
+The mechanics engine is built for quiet resting breathing, with a few explicit boundaries:
 
 - **Tidal rest with passive expiration:** Elevated-resistance presets represent mild-to-moderate resting tidal bronchoconstriction. Forced spirometry (FEV1/FVC dynamic airway collapse) and severe exacerbations with active abdominal expiration lie outside scope.
-- **Mechanical regimes:** Many people with well-controlled asthma have normal resting tidal mechanics. Named presets label mechanical regimes (quiet supine rest, seated rest, mild and moderate resting bronchoconstriction) to describe airway load directly.
-- **Open-loop mechanics and sleep presets:** The core supports optional two-unit parallel ventilation heterogeneity (`ventilation_heterogeneity`) for sequential emptying and sloped shark-fin capnograms, as well as prescribed periodic (`cheyne_stokes`) and occluded paradoxical-effort (`obstructive_apnoea`) sleep regimes. All presets are open-loop and omit closed-loop CO₂/O₂ chemoreflex instability and Starling collapsible-pharynx dynamics.
-- **General resting-state calibration:** `quiet_rest` defaults were checked against 30 open-access quiet-rest recordings (Guy et al., 2023) as a general physiological reference. Synthetic MRI and PPG outputs omit 3D image-registration noise and arterial-tree compliance dynamics.
+- **Mechanical regimes:** Presets label resting mechanical states (supine rest, seated rest, mild and moderate resting bronchoconstriction) directly, since well-controlled asthma often looks normal at quiet rest.
+- **Open-loop sleep and heterogeneity presets:** Two-unit ventilation heterogeneity (`ventilation_heterogeneity`) and sleep presets (`cheyne_stokes`, `obstructive_apnoea`) are open-loop; they omit closed-loop CO₂/O₂ chemoreflex feedback and collapsible-airway Starling dynamics.
+- **Simplified imaging and vascular hardware:** Synthetic MRI and PPG traces omit 3D image-registration noise, arterial-tree compliance, and regional BOLD heterogeneity.
 
 ---
 
@@ -174,7 +172,7 @@ For reference, the exact expressions implemented in `sim/mechanics.py`, `sim/dri
 - **Konno-Mead chest-wall split:** V_rc(t) = f_rc · V(t) + u(t) and V_ab(t) = (1 − f_rc) · V(t) − u(t), where u(t) relaxes toward f_rc · (1 − f_rc) · `rc_ab_lag_s` · Q(t) with time constant max(0.06 s, 0.5 · |`rc_ab_lag_s`|), ensuring V_rc + V_ab = V at every sample.
 - **Two-unit parallel lung heterogeneity:** When `ventilation_heterogeneity` h > 0, compliance splits into two parallel units (C/2 each) sharing P_mus(t) and glottic conductance, with fast branch resistance 2·R1·(1 − 0.72·h) and slow branch resistance 2·R1·(1 + 2.20·h) plus weighted expiratory narrowing. As h → 0, total volume V_fast + V_slow and total flow Q_fast + Q_slow collapse identically to the single-unit equation.
 - **Airway pressure and AC belt:** Nasal pressure is sign(Q) · Q² + 0.1 plus Gaussian noise; the AC belt passes the scaled abdominal compartment through a first-order high-pass filter with cutoff `ac_highpass_hz`, followed by optional upper-rail clipping and loose-strap flatlines.
-- **Capnography, thermistor, impedance, MEG coils, and BOLD RRF:** Capnography advects CO2 through a 1D branched anatomical dead space (`dead_space_l`: 40% shared trachea, 30% fast branch, 30% slow branch) with 0.12 s mixing and `capno_delay_s` tubing delay. The thermistor applies a first-order low-pass filter (`thermistor_tau_s`); thoracic impedance scales V_rc with beat-locked systolic dips; MEG head coils couple V to AP shift and lagged pitch with gentle drift; and `bold_rv_rrf` convolves rolling 6 s RV with the Birn et al. (2008) RRF on `mri_vol_time_s`.
+- **Capnography, thermistor, impedance, MEG coils, and BOLD RRF:** Capnography advects CO2 through a 1D branched anatomical dead space (`dead_space_l`: 40% shared trachea, 30% fast branch, 30% slow branch) with 0.20 s mixing and `capno_delay_s` tubing delay. The thermistor applies a first-order low-pass filter (`thermistor_tau_s`); thoracic impedance scales V_rc with beat-locked systolic dips; MEG head coils couple V to AP shift and lagged pitch with gentle drift; and `bold_rv_rrf` convolves rolling 6 s RV with the Birn et al. (2008) RRF on `mri_vol_time_s`.
 
 ---
 
