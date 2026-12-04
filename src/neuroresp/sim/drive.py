@@ -259,7 +259,9 @@ def simulate_mechanics_core(
             d_amp = a_ou * d_amp + s_ou * float(rng.standard_normal())
         t_start_s = start / fs
         prev_start_s = t_start_s
-        rate_drift = (1.0 + 0.5 * drift_amp_frac * max(-2.5, min(2.5, d_rate))) if rate_sd_bpm > 0.0 else 1.0
+        # Slow (~50 s) resting drift sits mainly in tidal depth; keeping timing drift gentle
+        # prevents slow waves from artificially inflating lag-1 breath-interval persistence.
+        rate_drift = (1.0 + 0.12 * drift_amp_frac * max(-2.5, min(2.5, d_rate))) if rate_sd_bpm > 0.0 else 1.0
         amp_drift = (1.0 + drift_amp_frac * max(-2.5, min(2.5, d_amp))) if vt_cv > 0.0 else 1.0
         rate = float(np.clip(rate_bpm * rate_drift + rate_sd_bpm * z_rate, rate_bpm / 4.0, 60.0 * fs / minimum))
         period = max(round(minimum), round(60.0 * fs / rate))

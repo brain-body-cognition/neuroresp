@@ -42,6 +42,7 @@ def apply_dc_rip_realism(
     fs: float,
     beats: np.ndarray,
     *,
+    v_total: np.ndarray | None = None,
     vt_l: float,
     noise_level: float,
     rng: np.random.Generator,
@@ -52,7 +53,7 @@ def apply_dc_rip_realism(
     Inactive when noise_level == 0 so exact unit-test invariants remain clean.
     """
     if noise_level <= 0.0:
-        return v_rc, v_ab, v_rc + v_ab
+        return v_rc, v_ab, (v_rc + v_ab if v_total is None else v_total)
     a_creep = math.exp(-(1.0 / fs) / 4.0)
     rc_slow = lfilter([1.0 - a_creep], [1.0, -a_creep], v_rc)
     ab_slow = lfilter([1.0 - a_creep], [1.0, -a_creep], v_ab)
@@ -490,7 +491,7 @@ def _synthesize_sensors(
     if include_extended:
         rc_obs, ab_obs, rip_obs = apply_dc_rip_realism(
             rip_chest[:n], rip_abdomen[:n], time, fs, beats,
-            vt_l=vt_l, noise_level=noise_level, rng=rng,
+            v_total=volume[:n], vt_l=vt_l, noise_level=noise_level, rng=rng,
         )
         out["lung_volume_l"] = volume[:n]
         out["rip_chest_volume"] = rc_obs
