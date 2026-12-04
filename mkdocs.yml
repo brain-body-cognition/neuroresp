@@ -16,6 +16,13 @@ nav:
   - Comparisons & Tradeoffs: comparisons.md
   - Applications: applications.md
   - Usage (CLI & Python API): usage.md
-  - Tutorials: tutorials/index.md
+  - Tutorials:
+      - Overview: tutorials/index.md
+      - 1. Belts and airflow: tutorials/breathing-signals-walkthrough.md
+      - 2. fMRI extraction and fusion: tutorials/fmri-extraction-and-fusion.md
+      - 3. fMRI denoising and motion: tutorials/fmri-denoising-and-motion.md
+      - 4. MEG ECG and head coils: tutorials/meg-ecg-and-head-coils.md
+      - 5. Lung mechanics and sensors: tutorials/lung-mechanics-and-sensors.md
+      - 6. Cross-sensor replay and CO₂: tutorials/cross-sensor-replay-and-fusion.md
   - Outputs & Quality Control: outputs.md
   - FAQ & Troubleshooting: faq.md

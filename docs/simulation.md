@@ -4,7 +4,7 @@ Most commands in `neuroresp` work backwards from recorded brain scans, belts, EC
 
 Clinical physiology engines such as Pulse and BioGears use large C++ whole-body circuits built for ventilators and intensive-care haemodynamics, while psychophysiology libraries such as NeuroKit2 generate simple periodic waveforms without lung mechanics, chest-wall hysteresis, or scanner physics. `neuroresp` runs a two-minute simulation in roughly 200 ms of pure NumPy and SciPy, coupling quiet-rest lung and chest-wall mechanics directly to clinical monitors, wearables, belts, MEG head coils, and fMRI signals from one shared ground truth.
 
-This page explains how the simulator is structured and what physical mechanisms it captures. Try it interactively in your browser at the [interactive breathing simulator](https://shanelindsay.github.io/explainers/breathing-simulator/), see [Usage](usage.md#simulate-coupled-multi-sensor-breathing) and [Simulation outputs](outputs.md#simulation-outputs) for CLI options and file layouts, or run [Tutorial 5: Simulating lung mechanics and coupled breathing sensors](tutorials/lung-mechanics-and-sensors.qmd).
+This page explains how the simulator is structured and what physical mechanisms it captures. Try it interactively in your browser at the [interactive breathing simulator](https://shanelindsay.github.io/explainers/breathing-simulator/), see [Usage](usage.md#simulate-coupled-multi-sensor-breathing) and [Simulation outputs](outputs.md#simulation-outputs) for CLI options and file layouts, or read [Tutorial 5: Simulating lung mechanics and coupled breathing sensors](tutorials/lung-mechanics-and-sensors.md) and [Tutorial 6: Cross-sensor replay, waveform rescue, and two-pool CO₂](tutorials/cross-sensor-replay-and-fusion.md).
 
 ---
 

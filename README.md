@@ -272,4 +272,4 @@ Computational work was supported by the Viper and Vardent high-performance compu
 
 ## Citation & License
 
-Please cite [CITATION.cff](CITATION.cff) (DOI: [10.5281/zenodo.24832244](https://doi.org/10.5281/zenodo.24832244)) alongside the methodological papers above when using `neuroresp` in published work. Released under the [MIT License](LICENSE).
+If you use `neuroresp` in published work, please cite [CITATION.cff](CITATION.cff) (DOI: [10.5281/zenodo.24832244](https://doi.org/10.5281/zenodo.24832244)). Released under the [MIT License](LICENSE).
