@@ -10,17 +10,17 @@ This page explains how the simulator is structured and what physical mechanisms 
 
 ## Architecture
 
-The simulator separates respiratory physiology from measurement hardware. The lung and chest-wall core lives in `_mechanics.py` with no neuroimaging imports. Forward sensor adapters live in `_sensors.py` and `simulate.py`, each reading only the physical quantity that instrument responds to.
+The simulator separates respiratory physiology from measurement hardware inside `src/neuroresp/sim/`. Named presets (`sim/presets.py`), the lung and chest-wall physical plant (`sim/mechanics.py`), stochastic drive generation (`sim/drive.py`), and forward sensor adapters (`sim/sensors.py`, `sim/api.py`) carry zero neuroimaging imports; each sensor adapter reads only the physical quantity that instrument responds to.
 
 ```mermaid
 flowchart LR
     D["Breath drive<br/>analytic lobes, quiet-rest P_mus,<br/>or external P_mus"] --> C
-    subgraph Core["Lung & chest-wall core (_mechanics.py)"]
+    subgraph Core["Lung & chest-wall core (sim/mechanics.py, sim/drive.py)"]
         C["Nonlinear Rohrer-RC lung (1 or 2 units)<br/>+ Konno-Mead chest wall"]
     end
     C --> S["Shared physiological state<br/>flow (fast/slow), volume, P_mus,<br/>ribcage & abdomen volumes"]
     R["Real calibrated airflow<br/>(simulate_sensors_from_flow)"] --> S
-    subgraph Sensors["Forward sensor layer (_sensors.py, simulate.py)"]
+    subgraph Sensors["Forward sensor layer (sim/sensors.py, sim/api.py)"]
         S --> A["Airway & gas<br/>flow, pressure, CO2 capnogram, thermistor"]
         S --> B["Chest wall<br/>dual DC RIP, AC belt, impedance"]
         S --> K["Cardiac<br/>shared beat clock → ECG & PPG"]
@@ -45,7 +45,7 @@ The mechanics engine models quiet resting tidal breathing with passive expiratio
 
 During quiet breathing, the diaphragm and ribcage muscles contract smoothly to draw air in, then relax gradually over the start of expiration. In healthy adults, this post-inspiratory braking slows early elastic recoil so peak expiratory flow arrives partway through expiration, followed by pure passive emptying and a brief quiet pause before the next breath (Albanese et al., 2016; Bates, 2009).
 
-Real resting breathing also wanders gently from breath to breath and across minutes. The controller models both timescales: neighbouring breaths share modest persistence in rate and depth (`ar1_phi`), while a slow broadband drift (`drift_amp_frac`) creates natural minute-scale waves in respiratory variation across longer recordings.
+Real resting breathing also wanders gently from breath to breath and across minutes. The controller models both timescales: neighbouring breaths share modest timing persistence (`ar1_phi`, default 0.25) and stronger depth persistence (`ar1_phi_depth`, default 0.50, calibrated against multi-cohort resting recordings; manuscript in preparation), while a slow broadband drift (`drift_amp_frac`) creates natural minute-scale waves in respiratory variation across longer recordings. Inspiratory effort shape (`insp_drive_exp`, default 0.60) varies inspiratory peak timing (`tPTIF/Ti`) and plateau flatness independently of airway resistance.
 
 Planted events follow simple physical rules. Sighs deepen a single breath, lengthen its expiratory pause, and make the next recovery breath slightly shallower. Peak breath holds and brief swallows (~0.6 s) close the glottis, freezing airway flow at zero while lung volume stays trapped, then reopen smoothly so elastic recoil resumes without an abrupt step.
 
@@ -74,13 +74,13 @@ Each sensor adapter reads only the physiological variable its real instrument co
 | **Lung & drive core** | Asymmetric emptying, lower tPTEF/Te, dynamic hyperinflation | Passive RC recoil, post-inspiratory braking, and expiratory or low-volume resistance |
 | **Lung & drive core** | Post-sigh pause, swallows, minute-scale ventilation waves | Breath-to-breath persistence, broadband slow drift, sigh recovery, and glottic closures |
 | **Chest-wall core** | Single-belt turnaround offset against airway zero-flow | Ribcage-abdomen phase exchange whose sum conserves total lung volume |
-| **Airway adapter** | Distorted nasal cannula shape and zero offset | Quadratic flow-to-pressure response plus sensor noise |
-| **Capnography adapter** | Anaesthesia CO2 square wave, sidestream tubing lag, and asthmatic shark-fin slope | Branched anatomical dead-space washout (shared trachea + parallel fast/slow lobar branches) with two-unit sequential emptying (`ventilation_heterogeneity`) and sidestream delay (`capno_delay_s`) |
+| **Airway adapter** | Distorted nasal cannula shape, oral-breathing attenuation, and zero offset | Quadratic flow-to-pressure response on `(1 − oral_leak_frac) · Q` plus sensor noise, leaving total flow and chest-wall excursion unchanged |
+| **Capnography adapter** | Anaesthesia CO2 square wave, baseline EtCO2 level, sidestream tubing lag, and asthmatic shark-fin slope | Branched anatomical dead-space washout (shared trachea + parallel fast/slow lobar branches) with tunable `etco2_mmhg`, two-unit sequential emptying (`ventilation_heterogeneity`), and sidestream delay (`capno_delay_s`) |
 | **Thermistor adapter** | Rounded sleep-lab waveform with phase lag | First-order thermal lag (`thermistor_tau_s` ≈ 0.7 s) smoothing fine flow shape while retaining breath rate |
 | **Belt adapter** | Hold decay, flat clipped sighs, frozen dropouts | Single abdominal band through an AC high-pass filter, upper-rail clipping, and loose-strap freeze windows |
 | **DC RIP & motion** | Gentle strap creep on holds; head-fidget spikes on MRI/MEG/PPG | Subtle viscoelastic relaxation and ~3 mL cardiogenic micro-ripple on DC RIP when `noise_level > 0` (preserving exact `lung_volume_l`); `motion_intervals_s` injects non-respiratory nodding into MRI, MEG, PPG, and impedance |
 | **Thoracic impedance adapter** | Bedside monitor breathing with cardiac interference | Ribcage impedance excursion plus systolic cardiogenic dips synced to the shared cardiac beat clock |
-| **Cardiac adapters** | Age-related RSA loss, ~0.1 Hz Mayer-wave confounds, and inspiratory pulse-height dips | One shared lung- and Mayer-wave-modulated beat clock driving QRS-amplitude ECG (Moody et al., 1985; Yasuma & Hayano, 2004) and finger PPG with `P_mus`-linked pulse-amplitude dips (pulsus paradoxus), dynamic PTT, and vasomotor baseline wander (Charlton et al., 2017) |
+| **Cardiac adapters** | Age-related RSA loss, ~0.1 Hz Mayer-wave confounds, and tunable inspiratory pulse-height dips | One shared lung- and Mayer-wave-modulated beat clock driving QRS-amplitude ECG (Moody et al., 1985; Yasuma & Hayano, 2004) and finger PPG with tunable `ppg_pwa_scale` pulse-amplitude dips (pulsus paradoxus; damped in `healthy_ageing`), dynamic PTT, and vasomotor baseline wander (Charlton et al., 2017) |
 | **MEG head-coil adapter** | Subtle AP and pitch nodding with postural drift | Lung-volume coupling into `meg_chpi_ap_mm` and lagged `meg_chpi_pitch_deg` plus micro-ballistocardiographic pulses |
 | **MRI adapter** | Slow-TR aliasing and scan-polarity sign flips | Total lung volume scaled to signed phase-encoding shift (Raj et al., 2001; Power et al., 2019), sampled on whole-volume (1/TR) and sub-TR shot clocks |
 | **BOLD CO2 adapter** | Delayed cortical BOLD trough 8–15 s after deep sighs | Rolling 6 s respiratory variation (RV) convolved with the Birn et al. (2008) Respiration Response Function on the volume clock |
@@ -134,10 +134,10 @@ The mechanics engine stays compact and fast in pure NumPy and SciPy by focusing 
 
 ## Appendix: Equations and solver details
 
-For reference, the exact expressions implemented in `_mechanics.py`, `_sensors.py`, and `simulate.py` are:
+For reference, the exact expressions implemented in `sim/mechanics.py`, `sim/drive.py`, `sim/sensors.py`, and `sim/api.py` are:
 
-- **Inspiratory muscle pressure P_mus(t):** For normalised inspiratory time u = t / Ti in [0, 1], effort rises briskly and rounds smoothly into peak inspiration as 0.5 · P_max · (1 − cos(π · u^0.60)). Over early expiration s = t − Ti in [0, T_brake], where T_brake = min(Te, 2.5 · `braking_tau_s`), effort tapers as 0.5 · P_max · (1 + cos(πs / T_brake)), then stays at zero for s ≥ T_brake.
-- **Quiet-rest variability:** Breath-to-breath rate and drive innovations follow a stationary AR(1) process with coefficient `ar1_phi`. Slow drift evolves across breaths as a stationary Ornstein-Uhlenbeck process with a 50 s correlation time, scaled by `drift_amp_frac` (inactive when `vt_cv` or `rate_sd_bpm` is zero).
+- **Inspiratory muscle pressure P_mus(t):** For normalised inspiratory time u = t / Ti in [0, 1], effort rises briskly and rounds smoothly into peak inspiration as 0.5 · P_max · (1 − cos(π · u^p)), where p = `insp_drive_exp` (default 0.60). Over early expiration s = t − Ti in [0, T_brake], where T_brake = min(Te, 2.5 · `braking_tau_s`), effort tapers as 0.5 · P_max · (1 + cos(πs / T_brake)), then stays at zero for s ≥ T_brake.
+- **Quiet-rest variability:** Breath-to-breath timing and depth innovations follow stationary AR(1) processes with coefficients `ar1_phi` (default 0.25) and `ar1_phi_depth` (default 0.50). Slow drift evolves across breaths as a stationary Ornstein-Uhlenbeck process with a 50 s correlation time, scaled by `drift_amp_frac` (inactive when `vt_cv` or `rate_sd_bpm` is zero).
 - **Equation of motion:** P_mus(t) = R_eff(V, Q) · Q(t) + R2 · |Q(t)| · Q(t) + V(t) / C, with dV/dt = Q(t), where R_eff(V, Q) = R_phase · (1 + `volume_resistance_slope` · exp(−max(V, 0) / 0.22)) and R_phase equals R1 during inspiration (P_mus − V/C ≥ 0) and R1 · `exp_resistance_ratio` during expiration. When R2 = 0, `braking_tau_s` = 0, and R_eff is constant, passive expiration reduces to exact exponential decay with τ = R1 · C.
 - **Numerical integration and glottic opening:** Volume is integrated using fourth-order Runge-Kutta sub-stepping scaled to at least 500 Hz and 20 steps per minimum R · C time constant. Glottic closures set a conductance factor g(t) = 0, reopening over a 60 ms raised-cosine ramp, and output flow is evaluated algebraically as g(t) · Q(P_mus − V/C).
 - **Konno-Mead chest-wall split:** V_rc(t) = f_rc · V(t) + u(t) and V_ab(t) = (1 − f_rc) · V(t) − u(t), where u(t) relaxes toward f_rc · (1 − f_rc) · `rc_ab_lag_s` · Q(t) with time constant max(0.06 s, 0.5 · |`rc_ab_lag_s`|), ensuring V_rc + V_ab = V at every sample.

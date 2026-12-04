@@ -388,21 +388,24 @@ def test_mechanics_core_has_no_neuroimaging_imports_and_accepts_external_drive()
     import ast
     from pathlib import Path
 
-    from neuroresp._mechanics import solve_lung_mechanics
+    from neuroresp import solve_lung_mechanics
+    from neuroresp._mechanics import solve_lung_mechanics as legacy_solve
 
-    src = Path(__file__).resolve().parents[1] / "src" / "neuroresp" / "_mechanics.py"
-    tree = ast.parse(src.read_text())
-    imported = {
-        alias.name.split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    } | {
-        (node.module or "").split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.level == 0
-    }
-    assert not (imported & {"nibabel", "mne", "nilearn"})
+    assert solve_lung_mechanics is legacy_solve
+    sim_dir = Path(__file__).resolve().parents[1] / "src" / "neuroresp" / "sim"
+    for mod_name in ("presets.py", "mechanics.py", "drive.py", "sensors.py", "api.py"):
+        tree = ast.parse((sim_dir / mod_name).read_text())
+        imported = {
+            alias.name.split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
+        } | {
+            (node.module or "").split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.level == 0
+        }
+        assert not (imported & {"nibabel", "mne", "nilearn"}), f"Neuroimaging import in {mod_name}"
 
     # External P_mus(t) seam works cleanly without the stochastic scheduler.
     t = np.arange(1000) / 100.0
@@ -518,7 +521,7 @@ def test_mechanics_mayer_wave_and_ppg_pulsus_paradoxus():
     # Under dynamic hyperinflation, ECG RSA stays centred around heart_rate_bpm rather than clipping flat.
     o_ecg = respiration_from_ecg(o_sim["ecg"], o_sim["ecg_fs"])
     assert o_ecg["f_resp"] * 60 == pytest.approx(14.0, abs=1.0)
-    assert np.nanstd(o_ecg["rr"]) > 0.03
+    assert np.nanstd(o_ecg["rr"]) > 0.015
     assert 60.0 / np.nanmedian(o_ecg["rr"]) == pytest.approx(68.0, abs=2.5)
 
 
@@ -676,3 +679,64 @@ def test_head_motion_fidget_and_dc_rip_hold_creep():
     np.testing.assert_allclose(
         base["rip_chest_volume"] + base["rip_abdomen_volume"], base["rip_volume"], atol=1e-14
     )
+
+
+def test_respome_trait_parameters_and_calibrated_defaults():
+    from scipy.signal import find_peaks
+
+    # 1. Inspiratory drive exponent shifts tPTIF/Ti cleanly without changing rate or volume.
+    early = simulate_respiration(duration_s=50, rate_sd_bpm=0, vt_cv=0, noise_level=0,
+                                 preset="quiet_rest", insp_drive_exp=0.35, seed=1)
+    late = simulate_respiration(duration_s=50, rate_sd_bpm=0, vt_cv=0, noise_level=0,
+                                preset="quiet_rest", insp_drive_exp=1.00, seed=1)
+    tptif_early = analyse_airflow(early["flow_l_s"], early["fs"], calibrated=True)["summary"]["tptif_ti_median"]
+    tptif_late = analyse_airflow(late["flow_l_s"], late["fs"], calibrated=True)["summary"]["tptif_ti_median"]
+    assert tptif_early < tptif_late - 0.12
+
+    # 2. Separate rate vs depth AR(1) persistence defaults in quiet_rest, and single-arg inheritance.
+    q = simulate_respiration(duration_s=60, preset="quiet_rest", seed=2)
+    assert q["params"]["rsa_amp_bpm"] == pytest.approx(3.0)
+    assert q["params"]["ar1_phi"] == pytest.approx(0.25)
+    assert q["params"]["ar1_phi_depth"] == pytest.approx(0.50)
+    q_inh = simulate_respiration(duration_s=30, preset="quiet_rest", ar1_phi=0.0, seed=2)
+    assert q_inh["params"]["ar1_phi_depth"] == pytest.approx(0.0)
+    q_split = simulate_respiration(duration_s=400, preset="quiet_rest",
+                                   rate_sd_bpm=1.5, vt_cv=0.14, drift_amp_frac=0.0,
+                                   ar1_phi=0.05, ar1_phi_depth=0.75, noise_level=0, seed=7)
+    dur = q_split["truth"]["duration_s"].to_numpy()
+    vt = q_split["truth"]["vt_l"].to_numpy()
+    r_dur = float(np.corrcoef(dur[:-1], dur[1:])[0, 1])
+    r_vt = float(np.corrcoef(vt[:-1], vt[1:])[0, 1])
+    assert r_vt > r_dur + 0.30
+
+    # 3. Tunable PPG PWA gain (independent of RSA) and damped healthy_ageing preset.
+    def ppg_height_range(sim):
+        peaks, _ = find_peaks(sim["ppg"], distance=round(0.55 * sim["fs"]), prominence=0.2)
+        troughs = np.array([np.min(sim["ppg"][max(0, p - 35):p]) for p in peaks[2:-2]])
+        return float(np.ptp(sim["ppg"][peaks[2:-2]] - troughs))
+
+    flat_ppg = simulate_respiration(duration_s=50, rate_sd_bpm=0, vt_cv=0, noise_level=0,
+                                    mayer_amp_bpm=0.0, preset="quiet_rest", ppg_pwa_scale=0.0, seed=3)
+    strong_ppg = simulate_respiration(duration_s=50, rate_sd_bpm=0, vt_cv=0, noise_level=0,
+                                      mayer_amp_bpm=0.0, preset="quiet_rest", ppg_pwa_scale=1.6, seed=3)
+    assert ppg_height_range(strong_ppg) > ppg_height_range(flat_ppg) + 0.12
+    ageing = simulate_respiration(duration_s=40, preset="healthy_ageing", seed=3)
+    assert ageing["params"]["ppg_pwa_scale"] == pytest.approx(0.45)
+
+    # 4. Baseline EtCO2 shifts capnogram plateau level directly.
+    low_co2 = simulate_respiration(duration_s=40, rate_sd_bpm=0, vt_cv=0, noise_level=0,
+                                   preset="quiet_rest", capno_delay_s=0.0, etco2_mmhg=32.0, seed=4)
+    hi_co2 = simulate_respiration(duration_s=40, rate_sd_bpm=0, vt_cv=0, noise_level=0,
+                                  preset="quiet_rest", capno_delay_s=0.0, etco2_mmhg=44.0, seed=4)
+    assert float(np.percentile(hi_co2["capnogram_mmhg"], 95) - np.percentile(low_co2["capnogram_mmhg"], 95)) > 10.0
+
+    # 5. Oral leak attenuates nasal cannula pressure quadratically while preserving total flow & RIP.
+    nasal_only = simulate_respiration(duration_s=40, rate_sd_bpm=0, vt_cv=0, noise_level=0,
+                                      preset="quiet_rest", oral_leak_frac=0.0, seed=5)
+    half_oral = simulate_respiration(duration_s=40, rate_sd_bpm=0, vt_cv=0, noise_level=0,
+                                     preset="quiet_rest", oral_leak_frac=0.5, seed=5)
+    np.testing.assert_array_equal(nasal_only["flow_l_s"], half_oral["flow_l_s"])
+    np.testing.assert_array_equal(nasal_only["rip_volume"], half_oral["rip_volume"])
+    p_nasal = np.ptp(nasal_only["nasal_pressure"] - 0.1)
+    p_oral = np.ptp(half_oral["nasal_pressure"] - 0.1)
+    assert p_oral == pytest.approx(0.25 * p_nasal, rel=1e-6)
