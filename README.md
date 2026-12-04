@@ -47,7 +47,7 @@ Every method relies on signal physics with no training data, writing breath tabl
 - **Echo-1 multi-echo extension for `tedana` cleanup (`denoise`):** Multi-echo ICA removes focal motion while leaving fast and slow respiratory T2* variance inside accepted components (Power et al., 2018; DuPre et al., 2021). Applying sub-TR extraction to the nearly BOLD-free first echo (`TE ≈ 10–14 ms`) yields a respiratory trace directly from the scan, which `neuroresp` projects orthogonal to rejected components (Lindquist et al., 2019).
 - **Belt QC, chest-wall states, and direct airflow (`belt`, `airflow`):** Routine belt pipelines often bridge dropouts and clipped sighs, distorting multi-run samples (Power et al., 2020). `neuroresp` separates rail clipping from loose straps, withholds sigh rates when clipping occurs, adds four-state chest-wall segmentation and dual-band RIP summing for DC belts, and defines airflow pauses relative to each breath's peak flow.
 - **ECG and head-coil breathing in MEG and EEG (`meg`):** Heart-rate estimators lose accuracy as respiratory sinus arrhythmia fades with age. `neuroresp` combines heartbeat QRS shape (Moody et al., 1985) with whitened spectral fusion, a physical modulation check, and RSA sign orientation (Yasuma & Hayano, 2004) to keep belt-level rate accuracy in older adults. It also recovers breathing from Elekta `cHPI` and CTF `HLC` head-position coils.
-- **Simulate how the same breaths look across sensors (`simulate`):** One lightweight physics model drives paired airflow, nasal pressure, capnography, sleep thermistor, chest and abdomen bands, clipped scanner belts, thoracic impedance, ECG, finger pulse, MEG head coils, and fMRI signals from the same underlying breaths—or replays your own recorded spirometry through the same sensors ([Simulation Model](docs/simulation.md), [live browser simulator](https://shanelindsay.github.io/explainers/breathing-simulator/)).
+- **Simulate how the same breaths appear across sensors (`simulate`):** One lightweight physics model generates paired airway, chest-wall, cardiac, and brain-imaging recordings from a single underlying breath sequence. It can also run recorded spirometry through the same sensor models ([Simulation Model](docs/simulation.md), [live browser simulator](https://shanelindsay.github.io/explainers/breathing-simulator/)).
 
 ## Commands
 
@@ -100,15 +100,22 @@ See [Simulation Model](docs/simulation.md) for how the lung core and sensor adap
 
 ## Simulate breathing across sensors (`neuroresp simulate`)
 
-The same breath looks very different depending on how you record it. A deep sigh doubles lung volume on an airflow meter while flattening off at the ceiling of a scanner belt; a breath hold stays flat on chest straps while an AC belt drifts back towards zero; fast breathing at a slow MRI repetition time folds into a false slow rhythm.
+The same breath looks very different depending on how you record it. A deep sigh doubles lung volume on an airflow meter while flattening at the ceiling of a scanner belt. A breath hold stays flat on chest straps while an AC belt drifts back towards zero. Fast breathing sampled once per MRI volume folds into a false slow rhythm.
 
-`neuroresp simulate` models one breathing person—air moving in and out of elastic lungs, shared between the chest and abdomen, alongside a heartbeat that speeds up and slows down with each breath—and generates 12 matching recordings on the same clock in pure NumPy and SciPy. Because the true breath timing and depth are known, you can test analysis pipelines, inspect hardware artefacts, or pass your own recorded airflow through the same sensors with `simulate_sensors_from_flow()`.
+`neuroresp simulate` models one breathing person in pure NumPy and SciPy. Air moves in and out of elastic lungs, volume is shared between the ribcage and abdomen, and a linked heartbeat speeds up and slows down with each breath. From that single physiological state, it writes matching recordings on a shared clock across four sensor families:
+
+- **Airway and gas:** calibrated airflow, nasal cannula pressure, CO₂ capnography, and a sleep thermistor.
+- **Chest wall:** paired chest and abdomen RIP bands, a clipped and drifting AC scanner belt, and thoracic impedance.
+- **Heart:** chest ECG and finger pulse (PPG).
+- **Brain imaging:** sub-TR and whole-volume MRI field shifts, a delayed cortical BOLD CO₂ wave, and MEG head-coil motion.
+
+Because the true breath timing and depth are known, you can test extraction pipelines, reproduce hardware failures, or pass your own recorded airflow through the same sensors with `simulate_sensors_from_flow()`.
 
 **[Try the interactive 3D breathing simulator in your browser →](https://shanelindsay.github.io/explainers/breathing-simulator/)**
 
 [![Interactive 3D breathing and multi-sensor simulator](https://raw.githubusercontent.com/shanelindsay/neuroresp/main/docs/figures/readme_simulator_live.gif)](https://shanelindsay.github.io/explainers/breathing-simulator/)
 
-*Explore 13 breathing states—from quiet rest and slow deep breathing to airway narrowing, stiff lungs, and sleep apnoea—across an interactive 3D anatomy view and live sensor traces, then copy the matching Python call.*
+*Interactive browser version of `simulate_respiration` with 3D anatomy, 2D cutaway, and bell-jar views across 13 resting, airway-narrowing, stiff-lung, and sleep states. Every view exports the matching Python call.*
 
 ```sh
 # Airway narrowing with sloped CO2 capnography and paired chest/abdomen bands
