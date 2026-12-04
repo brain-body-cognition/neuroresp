@@ -126,7 +126,7 @@ neuroresp simulate --out demo-narrow --preset moderate_bronchoconstriction --dur
 neuroresp simulate --out demo-osa --preset obstructive_apnoea --duration-s 90
 ```
 
-See [Simulation Model](docs/simulation.md) for the underlying equations and comparison with 30 real quiet-rest recordings.
+See [Simulation Model](docs/simulation.md) for the underlying equations, how the simulator parameters map onto core [physiological dimensions](docs/simulation.md#physiological-dimensions-and-simulator-parameters) identified in ongoing multi-cohort work (manuscripts in preparation), and comparison with 30 real quiet-rest recordings.
 
 ---
 

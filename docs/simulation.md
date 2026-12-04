@@ -89,6 +89,34 @@ Because the sensor layer reads only the shared physiological state, `simulate_se
 
 ---
 
+## Physiological dimensions and simulator parameters
+
+Most respiratory simulators either expose dozens of ventilator-circuit settings or reduce breathing to a single sine wave. The parameters in `neuroresp` are organised around the main, largely distinct dimensions of spontaneous human breathing identified in ongoing multi-cohort empirical work combining factor analysis, multi-day and multi-year test-retest checks, and paired-sensor comparisons (manuscripts in preparation).
+
+A central lesson from that work is that quiet human breathing does not collapse onto one fast-versus-slow axis, and different sensor classes see different slices of the physiology. Single effort belts, MRI field shifts, and ECG capture rhythm, variability, slow depth waves, and cardiac coupling reasonably well, whereas absolute volume, direct airway contour shape, airway load, expired gas levels, and breathing route sit mostly outside what a single belt can recover. Grouping the simulator's parameters by physiological domain makes those sensor boundaries explicit and testable.
+
+| Domain | Physiological dimension | `neuroresp` simulator parameter(s) | Primarily observable in |
+| :--- | :--- | :--- | :--- |
+| **Rhythm & timing** | Breathing pace | `rate_bpm` | All respiratory sensors (within scanner TR Nyquist limits) |
+| **Rhythm & timing** | Breath-to-breath timing irregularity | `rate_sd_bpm` | Airflow, belts, sub-TR MRI |
+| **Rhythm & timing** | Adjacent-breath timing persistence | `ar1_phi` | Multi-minute airflow and unclipped belts |
+| **Volume & depth** | Tidal volume and depth variability | `vt_l`, `vt_cv`, `ar1_phi_depth` | Calibrated airflow and DC RIP (relative variability in unclipped belts) |
+| **Volume & depth** | Slow depth waves (0.01-0.05 Hz) | `drift_amp_frac` | Unclipped belts, DC RIP, airflow, BOLD RRF |
+| **Volume & depth** | Sighs and post-sigh recovery | `sigh_times_s`, `sigh_scale`, `post_sigh_pause_s`, `post_sigh_scale` | Airflow, DC RIP, unclipped belts, BOLD RRF |
+| **Airway contour & mechanics** | Inspiratory duty cycle and drive magnitude | `duty_cycle`, `peak_pmus_cmh2o` | Calibrated airflow and nasal pressure |
+| **Airway contour & mechanics** | Inspiratory peak timing and flatness | `insp_drive_exp` | Direct airflow and nasal cannula pressure (largely belt-blind) |
+| **Airway contour & mechanics** | Expiratory braking and airway load | `braking_tau_s`, `resistance_cmh2o_s_l`, `compliance_l_cmh2o`, `exp_resistance_ratio`, `volume_resistance_slope` | Calibrated airflow, flow-volume loops, and within-person load shifts |
+| **Airway contour & mechanics** | Ribcage-abdomen sharing and phase | `rc_fraction`, `rc_ab_lag_s` | Dual-band DC RIP (paired with airflow for volume calibration) |
+| **Gas & breathing route** | Expired gas level and dead space | `etco2_mmhg`, `dead_space_l` | Mainstream and sidestream capnography |
+| **Gas & breathing route** | Ventilation heterogeneity | `ventilation_heterogeneity` | Capnography Phase III slope (weakly resolved by flow alone) |
+| **Gas & breathing route** | Nasal vs oral breathing route | `oral_leak_frac` | Paired nasal cannula pressure versus chest-wall RIP or total flow |
+| **Cardiorespiratory coupling** | Respiratory sinus arrhythmia (RSA) and Mayer waves | `heart_rate_bpm`, `rsa_amp_bpm`, `mayer_amp_bpm` | ECG and PPG beat intervals paired with breathing |
+| **Cardiorespiratory coupling** | Peripheral pulse-wave amplitude (PWA) | `ppg_pwa_scale` | Finger PPG pulse height (distinct from heart-rate RSA) |
+
+Within-session states that depend strongly on posture, hardware placement, or external task demands—such as left-right nasal cycle switching, closed-loop chemoreflex feedback, and task-evoked respiratory mobilisation—are intentionally kept outside the default quiet-rest core so the parameter set stays compact and interpretable.
+
+---
+
 ## Comparison with real quiet-rest human recordings
 
 To check how closely the simulator matches real resting breathing, we compared `model="analytic"`, `preset="quiet_rest"`, and `preset="mild_bronchoconstriction"` (matched to the cohort median rate of 12.5 breaths/min and 0.40 L tidal volume) against all 30 adults breathing normally at 0 cmH2O in the open-access PhysioNet CPAP dataset (Guy et al., 2023; 100 Hz calibrated Venturi airflow with simultaneous chest and abdominal circumference bands).
