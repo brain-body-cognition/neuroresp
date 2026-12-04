@@ -167,8 +167,8 @@ neuroresp denoise derivatives/neuroresp/sub-01/rest/respiration.csv \
   --motion motion.1D --tedana-mixing desc-ICA_mixing.tsv --tedana-metrics desc-tedana_metrics.tsv \
   --out-confounds desc-resp_confounds.tsv
 
-# Strip respiratory field shifts from framewise displacement before volume censoring
-neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method bandstop --out fd-rest
+# Strip respiratory field shifts from FD (pe_bandstop preserves non-PE motion; use lowpass with a rescaled threshold for ICA-denoised rest)
+neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method pe_bandstop --pe-axis 0 --out fd-rest
 ```
 
 `neuroresp motion` also tracks breathing directly from fast-TR motion tables (`track`) and separates field shifts from physical nodding across opposite phase-encoding scans (`separate`), supporting AFNI, HCP, fMRIPrep, and SPM motion files. See [Multi-echo ICA and Echo 1](docs/approach.md#multi-echo-ica-and-echo-1), [Motion censoring and head nodding](docs/approach.md#motion-censoring-and-head-nodding), and [Usage](docs/usage.md#clean-tedana-outputs-with-joint-orthogonalisation).

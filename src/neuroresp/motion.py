@@ -250,42 +250,58 @@ _METHODS = ("lowpass", "bandstop", "pe_bandstop", "no_pe", "pe", "field")
 
 
 def decensor(motion, tr_s, *, method="lowpass", pe_axis=None, reference=None, field_axes=None,
-             band_hz=(0.15, 0.50), cutoff_hz=0.10, edge=10, threshold_mm=0.2,
-             rotation_units="deg"):
+             band_hz=(0.15, 0.50), cutoff_hz=0.10, edge=None, threshold_mm=0.2,
+             raw_threshold_mm=None, rotation_units="deg"):
     """Return original frame indices, raw/adjusted FD, and padded censor masks.
 
-    Reference-locked fits use interior volumes and report that same interior.
-    Differences and censor padding always use the original run clock. A field
-    fit removes reference-locked variation from the specified motion columns.
+    Reference-locked fits (`pe`, `field`) default to `edge=10` interior trimming
+    around every contiguous reference span. Filter-only methods (`lowpass`,
+    `bandstop`, `pe_bandstop`) and `no_pe` default to `edge=0` (all frames) so
+    censor masks match the full run length, and honour any explicit `edge > 0`
+    by trimming boundary frames from both ends. Pass `raw_threshold_mm` when
+    comparing a rescaled adjusted threshold (for example low-pass FD at 0.02 to
+    0.03 mm) against raw FD at 0.20 mm.
     """
     p = _motion(motion)
     time = _volume_times(len(p), tr_s)
     raw = framewise_displacement(p, rotation_units=rotation_units)
+    raw_thresh = threshold_mm if raw_threshold_mm is None else raw_threshold_mm
     rows = slice(None)
     adjusted = p.copy()
     if method in ("lowpass", "bandstop"):
+        trim = 0 if edge is None else edge
+        if not isinstance(trim, (int, np.integer)) or trim < 0 or 2 * trim >= len(p):
+            raise ValueError("edge must be a nonnegative integer leaving at least one interior volume")
         band = cutoff_hz if method == "lowpass" else band_hz
         adjusted = _filter(p, tr_s, band, method)
+        if trim > 0:
+            rows = slice(trim, len(p) - trim)
     elif method in ("pe_bandstop", "no_pe"):
+        trim = 0 if edge is None else edge
+        if not isinstance(trim, (int, np.integer)) or trim < 0 or 2 * trim >= len(p):
+            raise ValueError("edge must be a nonnegative integer leaving at least one interior volume")
         axis = _pe(pe_axis)
         adjusted[:, axis] = (0 if method == "no_pe" else
                              _filter(p[:, axis], tr_s, band_hz, "bandstop"))
+        if trim > 0:
+            rows = slice(trim, len(p) - trim)
     elif method in ("pe", "field"):
+        trim = 10 if edge is None else edge
         axes = [_pe(pe_axis)] if method == "pe" else field_axes
         if axes is None or not len(axes) or any(
             not isinstance(a, (int, np.integer)) or a not in range(6) for a in axes
         ):
             raise ValueError("Provide field_axes as motion column indices 0 through 5")
-        segments = _reference_segments(p[:, axes], reference, time, tr_s, band_hz, edge)
+        segments = _reference_segments(p[:, axes], reference, time, tr_s, band_hz, trim)
         designs = []
         rows = np.zeros(len(p), dtype=bool)
         for span, b, _ in segments:
             # Neither Hilbert quadrature nor adjacent-volume lags cross a gap.
             design = np.column_stack([b, hilbert(b).imag, np.r_[b[0], b[:-1]], np.r_[b[1:], b[-1]]])
             designs.append(design)
-            rows[span.start + edge:span.stop - edge] = True
-        predictors = np.concatenate([d[edge:-edge] for d in designs])
-        targets = np.concatenate([x[edge:-edge] for _, _, x in segments])
+            rows[span.start + trim:span.stop - trim] = True
+        predictors = np.concatenate([d[trim:-trim] for d in designs])
+        targets = np.concatenate([x[trim:-trim] for _, _, x in segments])
         gains = np.linalg.lstsq(predictors, targets, rcond=None)[0]
         for (span, _, _), design in zip(segments, designs):
             adjusted[span, axes] -= design @ gains
@@ -293,7 +309,7 @@ def decensor(motion, tr_s, *, method="lowpass", pe_axis=None, reference=None, fi
         raise ValueError(f"Unknown decensor method: {method}")
     fd = framewise_displacement(adjusted, rotation_units=rotation_units)
     return {"frame": np.arange(len(p))[rows], "raw_fd_mm": raw[rows], "adjusted_fd_mm": fd[rows],
-            "raw_censored": censor_mask(raw, threshold_mm)[rows],
+            "raw_censored": censor_mask(raw, raw_thresh)[rows],
             "adjusted_censored": censor_mask(fd, threshold_mm)[rows]}
 
 
@@ -368,11 +384,15 @@ def cli_run(argv=None):
     fd.add_argument("--reference", type=Path, help="respiration.csv for pe or field fits")
     fd.add_argument("--field-axes", nargs="+", type=int, choices=range(6))
     fd.add_argument("--cutoff-hz", type=float, default=0.10)
-    fd.add_argument("--threshold-mm", type=float, default=0.2)
+    fd.add_argument("--threshold-mm", type=float, default=0.2,
+                    help="Censor threshold in mm for adjusted FD (and raw FD unless --raw-threshold-mm is set)")
+    fd.add_argument("--raw-threshold-mm", type=float, default=None,
+                    help="Separate censor threshold in mm for raw FD (e.g. 0.20 when rescaling --threshold-mm for lowpass)")
     plots = fd.add_mutually_exclusive_group()
     plots.add_argument("--no-plot", action="store_true", help="Skip the QC figure")
     plots.add_argument("--plot", action="store_true", help="Write before/after FD plot to fd.png")
-    fd.add_argument("--edge", type=int, default=10)
+    fd.add_argument("--edge", type=int, default=None,
+                    help="Boundary volumes trimmed from each end (default: 10 for pe/field, 0 otherwise)")
     track.add_argument("--pe-sign", choices=(-1, 1), type=int, default=1)
     track.add_argument("--output-fs", type=float, default=25.0)
     sep.add_argument("positive", type=Path, help="Matched numeric gains or positive-polarity motion")
@@ -418,14 +438,17 @@ def cli_run(argv=None):
     if args.command in ("decensor", "track"):
         motion, motion_metadata = _load_motion(args.motion, args.rotation_units, args.format)
     if args.command == "decensor":
+        raw_thresh = args.threshold_mm if args.raw_threshold_mm is None else args.raw_threshold_mm
+        actual_edge = (10 if args.method in ("pe", "field") else 0) if args.edge is None else args.edge
         result = decensor(motion, args.tr, method=args.method, pe_axis=args.pe_axis,
                           reference=args.reference, field_axes=args.field_axes,
                           band_hz=args.band_hz, cutoff_hz=args.cutoff_hz, edge=args.edge,
-                          threshold_mm=args.threshold_mm)
+                          threshold_mm=args.threshold_mm, raw_threshold_mm=args.raw_threshold_mm)
         table = pd.DataFrame(result)
         table.insert(1, "time_s", (table.frame + 0.5) * args.tr)
         summary = dict(method=args.method, tr_s=args.tr, n_volumes=len(motion), n_evaluated=len(table),
-                       threshold_mm=args.threshold_mm, radius_mm=50, pe_axis=args.pe_axis,
+                       threshold_mm=args.threshold_mm, raw_threshold_mm=raw_thresh, edge=actual_edge,
+                       radius_mm=50, pe_axis=args.pe_axis,
                        field_axes=args.field_axes, band_hz=args.band_hz, cutoff_hz=args.cutoff_hz,
                        raw_censored=int(table.raw_censored.sum()),
                        adjusted_censored=int(table.adjusted_censored.sum()),
@@ -436,7 +459,8 @@ def cli_run(argv=None):
         if not args.no_plot:
             from .report import save_motion_qc_figure
 
-            save_motion_qc_figure(result, summary, args.tr, args.threshold_mm, out / "qc.png")
+            save_motion_qc_figure(result, summary, args.tr, args.threshold_mm, out / "qc.png",
+                                  raw_threshold_mm=raw_thresh)
         if args.plot:
             from matplotlib.figure import Figure
 
@@ -444,7 +468,11 @@ def cli_run(argv=None):
             ax = figure.subplots()
             ax.plot(table.time_s, table.raw_fd_mm, label="Raw", color="0.6")
             ax.plot(table.time_s, table.adjusted_fd_mm, label=args.method, color="#17698d")
-            ax.axhline(args.threshold_mm, color="0.3", linestyle="--", label="Censor threshold")
+            if np.isclose(raw_thresh, args.threshold_mm):
+                ax.axhline(args.threshold_mm, color="0.3", linestyle="--", label="Censor threshold")
+            else:
+                ax.axhline(raw_thresh, color="0.45", linestyle="--", label=f"Raw threshold ({raw_thresh:g} mm)")
+                ax.axhline(args.threshold_mm, color="#17698d", linestyle=":", label=f"Adjusted threshold ({args.threshold_mm:g} mm)")
             ax.set(xlabel="Volume midpoint (s)", ylabel="Framewise displacement (mm)")
             ax.legend()
             figure.savefig(out / "fd.png", dpi=150)

@@ -240,9 +240,17 @@ In Python, `BeltStateSegmentation.signal` and `cleaned` are oriented by `BeltSta
 The motion subcommands accept `--format {auto,afni_1d,hcp,fmriprep,spm,plain_6}`. Auto detects named fMRIPrep rigid-body columns (mm, radians), HCP Movement_Regressors.txt (the first six of 12 columns, mm and degrees), indexed AFNI files, and six-column SPM `rp_*.txt` files (translations in mm followed by rotations in radians). Six-column .1D files are interpreted in AFNI roll, pitch, yaw, superior, left, posterior order; other six-column files default to x, y, z translation followed by x, y, z rotation (mm and degrees). Specify the format explicitly for ambiguous files and use `--rotation-units {auto,deg,rad}` to override the rotation convention. The loader returns translations in mm followed by rotations in degrees, retaining physical axis signs; `--pe-axis` is zero-based in translation order. Paired runs must use the same physical axes and signs.
 
 ```sh
-neuroresp motion track Movement_Regressors.txt --tr 0.72 --pe-axis 1 --out derivatives/neuroresp/sub-01/motion_track
-neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method bandstop --out derivatives/neuroresp/sub-01/motion_fd
+# HCP 3T (TR = 0.72 s) encodes LR/RL along x (--pe-axis 0); AP/PA scans such as HCP 7T use --pe-axis 1.
+neuroresp motion track Movement_Regressors.txt --tr 0.72 --pe-axis 0 --out derivatives/neuroresp/sub-01/motion_track
+
+# Task or non-ICA pipelines: filter the phase-encoding axis only so non-PE head movement stays intact.
+neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method pe_bandstop --pe-axis 0 --out derivatives/neuroresp/sub-01/motion_fd
+
+# ICA-denoised resting connectivity: 0.10 Hz low-pass FD with a rescaled threshold against 0.20 mm raw FD.
+neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method lowpass --threshold-mm 0.025 --raw-threshold-mm 0.20 --out derivatives/neuroresp/sub-01/motion_fd_lp
 ```
+
+Choose the decensoring method to match the downstream pipeline. For task fMRI or non-ICA pipelines where non-PE movement matters, use `pe_bandstop` (passing `--pe-axis`) or a reference-locked `field` fit so respiratory filtering leaves non-PE axes untouched. For ICA-denoised resting-state connectivity, six-axis `lowpass` (0.10 Hz default) works well, but low-pass filtering compresses framewise displacement by roughly an order of magnitude at short TR (for example from a median of 0.153 mm to 0.017 mm at TR = 0.72 s in HCP); lower `--threshold-mm` accordingly (such as `0.02` to `0.03` mm) and pass `--raw-threshold-mm 0.20` to compare against standard 0.20 mm raw censoring. Reference-locked fits (`pe`, `field`) trim 10 boundary volumes by default; filter-only methods keep all volumes (`--edge 0`) so censor masks cover the full run, and passing `--edge 10` trims filter boundary transients from evaluation.
 
 ### Hybrid belt and MRI cycle fusion
 
@@ -276,7 +284,7 @@ neuroresp meg sub-01_task-rest_meg.fif \
   --prefix sub-01_task-rest
 ```
 
-Install the MEG extra from the checkout with `python -m pip install ".[meg]"` to read raw recordings; a PyPI release is planned. Use a separate output directory per recording.
+Install the MEG extra with `python -m pip install "neuroresp[meg]"` (or `python -m pip install ".[meg]"` from a local checkout) to read raw recordings. Use a separate output directory per recording.
 
 | `--source` | Output |
 | --- | --- |

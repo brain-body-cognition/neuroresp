@@ -292,14 +292,20 @@ numerical zero.
 
 ## 4. Stripping respiratory shifts from framewise displacement (`decensor`)
 
-On short-TR scans (`TR <= 0.8 s`, such as HCP 3T at `0.72 s`),
-respiratory B0 shifts show up directly inside the phase-encoding motion
-parameter and inflate framewise displacement (FD), causing
-heavy-breathing participants to lose frames unnecessarily (Power et al.,
-2019; Fair et al., 2020). Here we construct a 120-volume fast-TR motion
-table (`TR = 0.72 s`) containing continuous respiratory pseudomotion
-along the PE axis plus one genuine 0.65 mm head jerk at frame 60, and
-apply `decensor(..., method="bandstop")`.
+On short-TR scans (`TR <= 0.8 s`, such as HCP 3T at `0.72 s`, which
+encodes LR/RL along column 0), respiratory B0 shifts show up directly
+inside the phase-encoding motion parameter and inflate framewise
+displacement (FD), causing heavy-breathing participants to lose frames
+unnecessarily (Power et al., 2019; Fair et al., 2020). For task or
+non-ICA pipelines where non-PE movement matters, filter only the PE axis
+(`method="pe_bandstop"`) or remove a reference-locked `field` fit; for
+ICA-denoised resting connectivity, six-axis `lowpass` (0.10 Hz) is
+effective when paired with a rescaled adjusted threshold (roughly 0.02
+to 0.03 mm at TR = 0.72 s) and `raw_threshold_mm=0.20`. Here we
+construct a 160-volume fast-TR motion table (`TR = 0.72 s`) with
+continuous respiratory pseudomotion along the PE axis (column 0) plus
+one genuine 0.65 mm non-PE head jump at frame 80 (column 1), and apply
+`decensor(..., method="pe_bandstop", pe_axis=0)`.
 
 ``` python
 tr_fast = 0.72
@@ -307,18 +313,18 @@ n_fast = 160
 t_fast = (np.arange(n_fast) + 0.5) * tr_fast
 rng_m = np.random.default_rng(12)
 m6 = rng_m.normal(0, 0.015, size=(n_fast, 6))
-# Continuous respiratory pseudomotion (~18 bpm = 0.30 Hz) along the phase-encoding axis (col 1)
-m6[:, 1] += 0.22 * np.sin(2 * np.pi * 0.30 * t_fast)
-# One genuine head jump at frame 80
-m6[80:, 0] += 0.65
+# Continuous respiratory pseudomotion (~18 bpm = 0.30 Hz) along the HCP 3T PE axis (col 0)
+m6[:, 0] += 0.22 * np.sin(2 * np.pi * 0.30 * t_fast)
+# One genuine non-PE head jump at frame 80 (col 1)
+m6[80:, 1] += 0.65
 
-fd_res = decensor(m6, tr_s=tr_fast, method="bandstop", band_hz=(0.20, 0.45), threshold_mm=0.20)
+fd_res = decensor(m6, tr_s=tr_fast, method="pe_bandstop", pe_axis=0, band_hz=(0.20, 0.45), threshold_mm=0.20)
 f_idx = fd_res["frame"]
 t_fd = (f_idx + 0.5) * tr_fast
 
 fig, ax = plt.subplots(figsize=(10.5, 3.2), constrained_layout=True)
 ax.plot(t_fd, fd_res["raw_fd_mm"], color="#94a3b8", lw=1.1, label=f"Raw FD ({fd_res['raw_censored'].sum()} frames > 0.2 mm)")
-ax.plot(t_fd, fd_res["adjusted_fd_mm"], color=TEAL, lw=1.4, label=f"Bandstop-adjusted FD ({fd_res['adjusted_censored'].sum()} frames > 0.2 mm)")
+ax.plot(t_fd, fd_res["adjusted_fd_mm"], color=TEAL, lw=1.4, label=f"PE-bandstop FD ({fd_res['adjusted_censored'].sum()} frames > 0.2 mm)")
 ax.axhline(0.20, color=ORANGE, lw=1.0, ls="--", label="0.20 mm censor threshold")
 ax.set(xlim=(t_fd[0], t_fd[-1]), ylim=(0, 0.95), xlabel="Scan time (s)", ylabel="Framewise displacement (mm)",
        title="Removing respiratory pseudomotion from FD while retaining real head movement")
@@ -328,9 +334,9 @@ plt.show()
 
 ![](fmri-denoising-and-motion_files/figure-commonmark/cell-8-output-1.png)
 
-Bandstop filtering drops the respiratory ripples cleanly below the 0.20
-mm censoring threshold while leaving the genuine 0.65 mm head jump
-flagged.
+PE-only bandstop filtering drops the respiratory ripples cleanly below
+the 0.20 mm censoring threshold while leaving the genuine 0.65 mm non-PE
+head jump completely untouched and flagged.
 
 From the command line, the denoising and FD decensoring workflows are:
 
@@ -344,8 +350,11 @@ neuroresp denoise echo1-rest/respiration.csv \
   --motion motion.1D --tedana-mixing desc-ICA_mixing.tsv --tedana-metrics desc-tedana_metrics.tsv \
   --out-confounds desc-resp_confounds.tsv
 
-# Bandstop FD decensoring
-neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method bandstop --out fd-rest
+# PE-only bandstop FD decensoring (HCP 3T LR/RL PE is axis 0; task or non-ICA pipelines)
+neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method pe_bandstop --pe-axis 0 --out fd-rest
+
+# Low-pass FD decensoring (ICA-denoised rest, with rescaled threshold vs 0.20 mm raw FD)
+neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method lowpass --threshold-mm 0.025 --raw-threshold-mm 0.20 --out fd-rest-lp
 ```
 
 ## 5. Summary

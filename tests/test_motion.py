@@ -346,3 +346,40 @@ def test_motion_cli_blocks_input_overwrite(tmp_path):
     with pytest.raises(ValueError, match="overwrite an input file"):
         cli_run(["decensor", str(raw), "--tr", "1.0", "--no-plot", "--out", str(tmp_path)])
     assert raw.read_bytes() == before
+
+
+@pytest.mark.parametrize("method", ["lowpass", "bandstop", "pe_bandstop", "no_pe"])
+def test_decensor_edge_trimming_on_non_reference_methods(tmp_path, run_motion, method):
+    p, tr, _ = run_motion
+    default = decensor(p, tr, method=method, pe_axis=1)
+    np.testing.assert_array_equal(default["frame"], np.arange(len(p)))
+    trimmed = decensor(p, tr, method=method, pe_axis=1, edge=12)
+    np.testing.assert_array_equal(trimmed["frame"], np.arange(12, len(p) - 12))
+    np.testing.assert_allclose(trimmed["adjusted_fd_mm"], default["adjusted_fd_mm"][12:-12])
+    with pytest.raises(ValueError, match="edge must be"):
+        decensor(p, tr, method=method, pe_axis=1, edge=-1)
+    with pytest.raises(ValueError, match="edge must be"):
+        decensor(p[:20], tr, method=method, pe_axis=1, edge=10)
+
+
+def test_decensor_separate_raw_threshold_for_lowpass(tmp_path, run_motion):
+    p, tr, _ = run_motion
+    # Low-pass filtering compresses FD strongly; allow rescaled adjusted threshold with 0.20 mm raw reference.
+    res = decensor(p, tr, method="lowpass", threshold_mm=0.025, raw_threshold_mm=0.20)
+    same_raw = decensor(p, tr, method="lowpass", threshold_mm=0.20)
+    np.testing.assert_array_equal(res["raw_censored"], same_raw["raw_censored"])
+    assert res["adjusted_censored"][300]
+    path = tmp_path / "motion.txt"
+    np.savetxt(path, p)
+    out = tmp_path / "lp_out"
+    assert cli_run([
+        "decensor", str(path), "--tr", str(tr), "--method", "lowpass",
+        "--threshold-mm", "0.025", "--raw-threshold-mm", "0.20", "--edge", "10",
+        "--out", str(out),
+    ]) == 0
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["threshold_mm"] == pytest.approx(0.025)
+    assert summary["raw_threshold_mm"] == pytest.approx(0.20)
+    assert summary["edge"] == 10
+    assert summary["n_evaluated"] == len(p) - 20
+    assert (out / "qc.png").read_bytes().startswith(b"\x89PNG")

@@ -28,7 +28,7 @@ The nine subcommands include a simulator for comparing sensor measurements again
 4. [Method Comparisons and Measurement Limits](comparisons.md) compares `neuroresp` with hardware belts, volume motion, phase unwrapping, BOLD neural networks, and peripheral physiology packages, and states which quantities remain uncalibrated.
 5. [Research Applications](applications.md) describes workflows for multi-echo connectivity, beltless neuroimaging, motion censoring, hybrid belt repair, peripheral physiology, and breath-hold reactivity.
 6. [Usage](usage.md) gives command and Python examples for `fMRIPrep`, `tedana`, `nilearn`, `MNE`, and Slurm clusters.
-7. [Tutorials](tutorials/index.md) provides five runnable Quarto walkthroughs covering belts and airflow, fMRI extraction and fusion, multi-echo denoising and FD decensoring, ECG/MEG head-coil tracking, and lung-mechanics simulation.
+7. [Tutorials](tutorials/index.md) provides six runnable Quarto walkthroughs covering belts and airflow, fMRI extraction and fusion, multi-echo denoising and FD decensoring, ECG/MEG head-coil tracking, lung-mechanics simulation, and cross-sensor replay and waveform rescue.
 8. [Outputs and Quality Control](outputs.md) defines every generated file, column, JSON field, and quality flag.
 9. [FAQ](faq.md) covers volume trimming, inhalation sign conventions, slow predictor choices, and single-band scans.
 

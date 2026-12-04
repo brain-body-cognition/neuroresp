@@ -392,7 +392,7 @@ def save_fuse_qc_figure(fused_df, summary, output_path):
     return _save(fig, output_path)
 
 
-def save_motion_qc_figure(decensor_result, summary, tr_s, threshold_mm, output_path):
+def save_motion_qc_figure(decensor_result, summary, tr_s, threshold_mm, output_path, *, raw_threshold_mm=None):
     """Compare FD and padded censor decisions on the evaluated volume midpoints."""
     fig, (trace, hist, bar, card) = _page(
         "Motion decensoring", ("Power framewise displacement", "FD distribution",
@@ -403,13 +403,19 @@ def save_motion_qc_figure(decensor_result, summary, tr_s, threshold_mm, output_p
     censored = np.asarray(decensor_result["raw_censored"], bool)
     after = np.asarray(decensor_result["adjusted_censored"], bool)
     rescued = censored & ~after
+    raw_thresh = float(threshold_mm if raw_threshold_mm is None else raw_threshold_mm)
+    adj_thresh = float(threshold_mm)
     t = (frame + 0.5) * tr_s
     # Regression methods can leave unevaluated frames between reference segments.
     breaks = np.flatnonzero(np.diff(frame) != 1) + 1
     tx = np.insert(t, breaks, np.nan)
     for y, colour, label in ((raw, slate, "Raw"), (adjusted, teal, "Adjusted")):
         trace.plot(tx, np.insert(y.astype(float), breaks, np.nan), color=colour, lw=1, label=label)
-    trace.axhline(threshold_mm, color=slate, ls="--", lw=0.9, label="Threshold")
+    if np.isclose(raw_thresh, adj_thresh):
+        trace.axhline(adj_thresh, color=slate, ls="--", lw=0.9, label="Threshold")
+    else:
+        trace.axhline(raw_thresh, color=slate, ls="--", lw=0.9, label=f"Raw thr ({raw_thresh:g})")
+        trace.axhline(adj_thresh, color=teal, ls=":", lw=1.0, label=f"Adj thr ({adj_thresh:g})")
     trace.scatter(t[rescued], adjusted[rescued], color=orange, s=9, label="Rescued")
     trace.set(xlabel="Volume midpoint (s)", ylabel="Power FD (mm)")
     trace.legend(frameon=False, fontsize=8, ncol=2)
@@ -423,10 +429,15 @@ def save_motion_qc_figure(decensor_result, summary, tr_s, threshold_mm, output_p
     bar.bar(["Raw censored", "Adjusted censored", "Rescued"], [censored.sum(), after.sum(), rescued.sum()],
             color=[slate, teal, orange], width=0.6)
     bar.set_ylabel("Evaluated volumes")
+    thresh_row = (
+        ("Censor threshold (mm)", adj_thresh, ".3f" if adj_thresh < 0.1 else ".2f")
+        if np.isclose(raw_thresh, adj_thresh)
+        else ("Raw / adjusted threshold (mm)", f"{raw_thresh:g} / {adj_thresh:g}", "")
+    )
     _card(card, [
         ("Adjustment method", summary.get("method"), ""),
         ("Evaluated volumes", len(raw), ""),
-        ("Censor threshold (mm)", threshold_mm, ".2f"),
+        thresh_row,
         ("Mean FD reduction (mm)", raw.mean() - adjusted.mean() if len(raw) else None, ".3f"),
         ("Median FD reduction (mm)", np.median(raw) - np.median(adjusted) if len(raw) else None, ".3f"),
         ("Relative decrease in censored volumes", 1 - after.sum()/censored.sum() if censored.any() else None, ".1%"),
