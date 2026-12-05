@@ -1,5 +1,6 @@
 site_name: neuroresp
 site_description: Open-source Python toolkit for recovering, cleaning, and denoising human breathing in neuroimaging and physiology
+site_url: https://brain-body-cognition.github.io/neuroresp/
 repo_url: https://github.com/brain-body-cognition/neuroresp
 theme:
   name: material

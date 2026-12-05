@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/index.md">Documentation</a> ·
+  <a href="https://brain-body-cognition.github.io/neuroresp/">Documentation</a> ·
   <a href="docs/approach.md">Scientific Approach</a> ·
   <a href="docs/comparisons.md">Comparisons &amp; Limits</a> ·
   <a href="docs/applications.md">Applications</a> ·
@@ -180,6 +180,8 @@ See [ECG shape and heart rate in MEG and EEG](docs/approach.md#ecg-shape-and-hea
 ---
 
 ## Documentation
+
+The documentation site is at [brain-body-cognition.github.io/neuroresp](https://brain-body-cognition.github.io/neuroresp/).
 
 - [Overview and Workflow Selector](docs/index.md)
 - [Installation](docs/installation.md)
