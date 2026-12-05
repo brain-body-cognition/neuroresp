@@ -266,7 +266,12 @@
     else if (S.method === "field") msg = S.scanner === "3T"
       ? "Subtracting breathing-locked PE, roll and yaw with a belt reference removes the field while leaving the physical nod and other movement in FD."
       : "Subtracting the breathing-locked AP shift with a belt reference removes the field while leaving other head movement in FD.";
-    else msg = "Band-stopping only the PE axis (0.15\u20130.50 Hz) removes the field without a belt and leaves every other axis untouched.";
+    else {
+      var nyq = 1 / (2 * S.tr), f = S.rate / 60;
+      if (f > nyq) msg = "At TR " + fmt(S.tr, 2) + " s, " + fmt(S.rate, 1) + " breaths/min aliases below Nyquist to " + fmt(bpm(RM.aliasHz(f, S.tr)), 1) + "/min, so a fixed 0.15\u20130.50 Hz PE notch misses the folded wave.";
+      else if (0.50 >= nyq) msg = "Band-stopping only the PE axis (capped below the " + fmt(nyq, 2) + " Hz Nyquist limit at TR " + fmt(S.tr, 2) + " s) leaves non-PE axes untouched, though breathing approaches the Nyquist ceiling.";
+      else msg = "Band-stopping only the PE axis (0.15\u20130.50 Hz) removes the field without a belt and leaves every other axis untouched.";
+    }
     if (S.jerk) {
       var j = o.jerkIdx, hit = o.mask[j] || o.mask[Math.min(o.run.n - 1, j + 1)];
       msg += hit ? " The head jerk at " + mmss(j * o.run.tr) + " is still censored." : " The head jerk at " + mmss(j * o.run.tr) + " slips under this threshold.";
@@ -348,8 +353,19 @@
     }
     var thr = S.thr[S.cmethod], m = S.cmethod, opts;
     if (m === "lowpass") opts = "--method lowpass --threshold-mm " + fmt(thr, 3).replace(/0+$/, "").replace(/\.$/, "") + " --raw-threshold-mm 0.20";
-    else if (m === "pe_bandstop") opts = "--method pe_bandstop --pe-axis " + pe + " --threshold-mm " + fmt(thr, 2);
-    else opts = "--method field --reference derivatives/neuroresp/sub-01/belt/respiration.csv \\\n  --field-axes " + (S.scanner === "3T" ? "0 4 5" : "1") + " --threshold-mm " + fmt(thr, 2);
+    else if (m === "pe_bandstop") {
+      if (f > nyq * 0.95) {
+        lines.push("# Warning: at TR = " + fmt(S.tr, 2) + " s (Nyquist " + fmt(bpm(nyq), 1) + " breaths/min), " + fmt(S.rate, 1) + " breaths/min aliases below a fixed respiratory notch.");
+        lines.push("# Use --method lowpass (rescaled threshold) or recover sub-TR breathing with neuroresp extract.");
+        opts = "--method lowpass --threshold-mm " + fmt(S.thr.lowpass, 3).replace(/0+$/, "").replace(/\.$/, "") + " --raw-threshold-mm 0.20";
+      } else if (0.50 >= nyq) {
+        var hiBand = fmt(Math.max(0.18, Math.floor(nyq * 0.92 * 100) / 100), 2);
+        lines.push("# Upper notch edge capped below the " + fmt(nyq, 2) + " Hz Nyquist limit at TR = " + fmt(S.tr, 2) + " s:");
+        opts = "--method pe_bandstop --pe-axis " + pe + " --band-hz 0.15 " + hiBand + " --threshold-mm " + fmt(thr, 2);
+      } else {
+        opts = "--method pe_bandstop --pe-axis " + pe + " --threshold-mm " + fmt(thr, 2);
+      }
+    } else opts = "--method field --reference derivatives/neuroresp/sub-01/belt/respiration.csv \\\n  --field-axes " + (S.scanner === "3T" ? "0 4 5" : "1") + " --threshold-mm " + fmt(thr, 2);
     lines.push(geom);
     lines.push("neuroresp motion decensor " + file + " --format " + S.fmt + " --tr " + tr + " \\");
     lines.push("  " + opts + " \\");
@@ -359,7 +375,7 @@
   var CLI_NOTES = {
     lowpass: "Six-axis 0.10 Hz low-pass suits ICA-denoised resting connectivity with 24-parameter motion regression; in HCP it gave the fewest exclusions and the weakest BMI dependence.",
     pe_bandstop: "PE band-stop needs no belt and leaves non-PE movement intact, which suits task fMRI and pipelines without ICA denoising.",
-    field: "Field removal fits breathing-locked variance on the field axes against a belt or other respiratory reference (respiration.csv from neuroresp belt or extract)."
+    field: "Field removal fits breathing-locked variance on the field axes against a belt or other respiratory reference (3T: x, roll and yaw; 7T: y only, because pitch mixes strongly with physical nodding)."
   };
   function renderCLI() {
     $("cliCode").textContent = cliText();

@@ -2,7 +2,8 @@
  * Calibrated to the HCP 3T/7T results in Lindsay (2026, SL-601):
  * field PE shift 0.0375 mm per reference SD at 3T (median BMI), BMI slope from
  * beta = 0.74 on log field amplitude, physical breathing gains z 0.018 mm,
- * pitch -0.011 deg, y 0.004 mm, and 7T/3T displacement ratio 1.54 before
+ * pitch -0.0126 deg (-0.011 mm arc at 50 mm), y 0.004 mm, and 7T/3T displacement
+ * ratio 1.54 before
  * within-volume averaging. Filters follow neuroresp.motion: 4th-order
  * Butterworth applied forwards and backwards (|H|^2), Power FD with a 50 mm
  * head radius, and censoring of one frame before and two after each flag.
@@ -17,10 +18,10 @@
     fieldBmiSlope: 0.070,     // log-amplitude per BMI unit (beta 0.74 x SD(log amp) 0.48 / SD(BMI) 5.1)
     physBmiSlope: 0.030,
     noiseBmiSlope: 0.0096,
-    rollPerX: 0.138,          // deg of field-locked roll per mm of field PE shift (3T)
-    yawPerX: -0.073,          // deg of field-locked yaw per mm of field PE shift (3T)
-    pitchPerY7T: -0.094,      // deg of field-locked pitch per mm of field PE shift (7T)
-    physGain: [0.0, 0.0039, 0.0177, -0.0110, 0.0, 0.0],  // x y z (mm) pitch roll yaw (deg)
+    rollPerX: 0.160,          // deg of field-locked roll per mm of field PE shift (3T; 2.8 mrad/mm)
+    yawPerX: -0.086,          // deg of field-locked yaw per mm of field PE shift (3T; -1.5 mrad/mm)
+    pitchPerY7T: -0.109,      // deg of field-locked pitch per mm of field PE shift (7T; -1.9 mrad/mm)
+    physGain: [0.0, 0.0039, 0.0177, -0.0126, 0.0, 0.0],  // x y z (mm) pitch roll yaw (deg; 0.011 mm arc at 50 mm)
     ratio7T: 1.54,            // 7T/3T PE displacement per unit field, before averaging
     // Belt-unpredicted head motion per axis (mm or deg): white jitter, motion inside the
     // 0.15-0.50 Hz breathing band that the belt does not predict, and slow drift.
@@ -123,7 +124,9 @@
     var w = warp(f, tr), x;
     if (kind === "lowpass") { x = w / warp(band, tr); return 1 / (1 + Math.pow(x, 8)); }
     // Band-stop prototype mapping: x = BW w / |w0^2 - w^2|, zero gain at the centre.
-    var lo = warp(band[0], tr), hi = warp(band[1], tr), f0sq = lo * hi;
+    var nyqCap = 0.48 / tr;
+    if (band[0] >= nyqCap) return 1;
+    var lo = warp(band[0], tr), hi = warp(Math.min(band[1], nyqCap), tr), f0sq = lo * hi;
     if (Math.abs(f0sq - w * w) < 1e-12) return 0;
     x = (hi - lo) * w / Math.abs(f0sq - w * w);
     return 1 / (1 + Math.pow(x, 8));
