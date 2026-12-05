@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Respiratory motion in fMRI | neuroresp</title>
+<link rel="icon" type="image/png" href="assets/bbc-logo.png">
+<meta name="description" content="An interactive explainer: how breathing shifts fMRI images along the phase-encoding axis, why that inflates framewise displacement in people with higher BMI, how TR folds breathing below Nyquist, and the neuroresp motion command for each case.">
+<style>
+  @font-face { font-family: "Newsreader"; font-weight: 500; font-display: swap; src: url("fonts/newsreader-500.ttf") format("truetype"); }
+  @font-face { font-family: "Newsreader"; font-weight: 600; font-display: swap; src: url("fonts/newsreader-600.ttf") format("truetype"); }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url("fonts/ibm-plex-sans-400.ttf") format("truetype"); }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap; src: url("fonts/ibm-plex-sans-500.ttf") format("truetype"); }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap; src: url("fonts/ibm-plex-sans-600.ttf") format("truetype"); }
+  :root { --ink: #0b1e33; --muted: #586577; --paper: #ffffff; --brand: #01cfba; --accent: #007a70; --blue: #2f5f9e; --red: #c8423b; --line: #d8dde4; --panel: #f2f5f8; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 "IBM Plex Sans", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .brand { background: var(--ink); border-bottom: 2px solid var(--brand); }
+  .brand-inner { max-width: 1320px; margin: 0 auto; padding: 9px 32px; display: flex; align-items: center; gap: 12px; }
+  .brand a { display: inline-flex; align-items: center; gap: 11px; color: #fff; text-decoration: none; font-weight: 500; font-size: 15px; letter-spacing: .01em; }
+  .brand a:hover { color: var(--brand); }
+  .brand img { width: 34px; height: 34px; display: block; }
+  main { max-width: 1320px; margin: 0 auto; padding: 32px 32px 72px; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:hover { color: var(--ink); }
+  .back { font-size: 15px; margin: 0 0 14px; }
+  .sep { color: #9aa5b1; margin: 0 6px; }
+  h1 { font-family: "Newsreader", Georgia, serif; font-weight: 600; font-size: clamp(34px, 4vw, 52px); line-height: 1.1; letter-spacing: -.02em; margin: 0 0 14px; }
+  .subtitle { font-size: 19px; line-height: 1.4; color: var(--muted); margin: -4px 0 0; max-width: 64ch; }
+  h2 { font-family: "Newsreader", Georgia, serif; font-weight: 600; font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+  h3 { font-family: "Newsreader", Georgia, serif; font-weight: 600; font-size: 18px; line-height: 1.3; margin: 0 0 4px; }
+  .num { font-family: "IBM Plex Sans", sans-serif; color: var(--accent); font-weight: 600; font-size: 15px; letter-spacing: .04em; margin: 0 0 2px; }
+  .prose { max-width: 74ch; font-size: 17.5px; }
+  .prose p { margin: 0 0 1em; }
+  .prose ul { margin: 0 0 1em; padding-left: 1.25em; }
+  .prose li { margin: .45em 0; }
+  .prose li::marker { color: var(--accent); }
+  section.piece { border-top: 1px solid var(--ink); margin-top: 52px; padding-top: 18px; }
+  .lede { max-width: 80ch; font-size: 16.5px; color: var(--ink); margin: 0 0 10px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 30px; align-items: center; border-bottom: 1px solid var(--line); padding: 8px 0 10px; margin: 6px 0 14px; font-size: 15px; }
+  .controls .lbl { color: var(--muted); margin-right: 6px; }
+  .controls label { white-space: nowrap; }
+  .linkbtn { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .linkbtn:hover { color: var(--ink); }
+  .linkbtn.active { color: var(--ink); text-decoration: none; font-weight: 600; cursor: default; }
+  .box { font: inherit; font-size: 14px; background: transparent; color: var(--ink); border: 1px solid var(--ink); border-radius: 0; padding: 3px 10px; cursor: pointer; }
+  .box:hover { background: #eef2f6; }
+  .slider { display: inline-flex; align-items: center; gap: 10px; }
+  .slider input { width: 180px; }
+  .slider .val { font-variant-numeric: tabular-nums; min-width: 6.5em; }
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 18px; background: transparent; margin: 0; }
+  input[type=range]::-webkit-slider-runnable-track { height: 2px; background: var(--line); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 16px; margin-top: -7px; background: var(--accent); border: 0; border-radius: 0; }
+  input[type=range]::-moz-range-track { height: 2px; background: var(--line); }
+  input[type=range]::-moz-range-thumb { width: 10px; height: 16px; background: var(--accent); border: 0; border-radius: 0; }
+  input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=checkbox] { accent-color: var(--ink); }
+  select { font: inherit; font-size: 14.5px; color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 0; padding: 2px 6px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 26px; align-items: start; }
+  .views { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 22px; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { font-size: 13.5px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+  svg.view { width: 100%; height: auto; display: block; }
+  canvas { display: block; width: 100%; }
+  dl.numbers { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 9px 12px; align-items: baseline; }
+  dl.numbers dt { font-family: "Newsreader", Georgia, serif; font-size: 25px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.1; white-space: nowrap; }
+  dl.numbers dd { margin: 0; font-size: 14px; line-height: 1.35; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; color: var(--muted); margin: 6px 0 0; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--ink); }
+  .sw.accent { border-color: var(--accent); }
+  .sw.dash { border-top: 2px dashed #8a96a3; }
+  .sw.blue { border-color: var(--blue); }
+  .sw.red { height: 10px; border: 0; background: rgba(200, 66, 59, 0.22); }
+  .sw.dot { width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--accent); }
+  .status { font-size: 15px; margin: 8px 0 0; min-height: 1.5em; }
+  .status.warn { color: var(--red); }
+  .status.ok { color: var(--accent); }
+  .note { font-size: 13.5px; color: var(--muted); margin: 6px 0 0; }
+  .copy pre { white-space: pre-wrap; word-break: break-word; font: 13px/1.5 var(--mono); background: var(--panel); padding: 12px 14px; margin: 10px 0 6px; border-left: 3px solid var(--brand); }
+  .small { font-size: 13px; color: var(--muted); }
+  .licence { font-size: 14px; color: var(--muted); margin-top: 52px; }
+  @media (max-width: 980px) {
+    .grid, .views { grid-template-columns: minmax(0, 1fr); }
+    dl.numbers { grid-template-columns: auto 1fr; }
+  }
+  @media (max-width: 620px) {
+    main { padding: 20px 18px 56px; }
+    .brand-inner { padding: 8px 18px; }
+    .subtitle { font-size: 17px; }
+    .slider input { width: 140px; }
+  }
+</style>
+</head>
+<body>
+<div class="brand"><div class="brand-inner"><a href="https://github.com/brain-body-cognition" title="Brain–Body–Cognition on GitHub"><img src="assets/bbc-logo.png" alt="" width="34" height="34">Brain–Body–Cognition</a></div></div>
+<main>
+<header>
+  <p class="back"><a href="../../">neuroresp documentation</a><span class="sep">&middot;</span><a href="https://github.com/brain-body-cognition/neuroresp">GitHub</a><span class="sep">&middot;</span><a href="https://brain-body-cognition.github.io/phrenic/">phrenic simulator</a></p>
+  <h1>Respiratory motion in fMRI</h1>
+  <p class="subtitle">How breathing moves the image as well as the head, and what that does to framewise displacement</p>
+</header>
+
+<div class="prose" style="margin-top:22px">
+<p>Every breath changes the magnetic field across the head. Echo-planar images read that small frequency offset as position, so the whole brain slides along the phase-encoding (PE) axis while the head itself barely moves. Realignment records the slide as motion, and framewise displacement (FD) turns it into censored frames. In the Human Connectome Project (HCP), this field component grew steeply with body mass index (BMI) and accounted for half of all frames flagged by raw FD at 0.20 mm. The four pieces below use numbers calibrated to the HCP 3T and 7T results.</p>
+</div>
+
+<section class="piece" id="polarity">
+  <p class="num">1</p>
+  <h2>Opposite polarity and the scanner axis</h2>
+  <p class="lede">The field shift follows the phase-encoding direction, so reversing that direction (LR to RL at 3T, AP to PA at 7T) flips the apparent shift while the physical nod of the head stays exactly in step. At 7T the shift moves onto the front–back axis and grows by about 1.4 times in millimetres.</p>
+  <div class="controls">
+    <span><span class="lbl">Scanner:</span><button type="button" class="linkbtn" data-scanner="3T">HCP 3T (LR/RL, TR 0.72 s)</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-scanner="7T">HCP 7T (AP/PA, TR 1.0 s)</button></span>
+    <span><span class="lbl">Phase encoding:</span><button type="button" class="linkbtn" data-pol="1" id="polA">LR</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-pol="-1" id="polB">RL</button></span>
+    <label title="Each volume averages the field over its TR, which shrinks the breathing shift by sinc(f·TR)."><input type="checkbox" id="sincToggle" checked> Within-volume averaging, sinc(<i>f</i>&middot;TR)</label>
+    <span class="slider"><span class="lbl">Breathing:</span><input type="range" id="rate1" min="10" max="28" step="0.5" aria-label="Breathing rate"><span class="val" id="rate1Val"></span></span>
+  </div>
+  <div class="grid">
+    <div>
+      <div class="views">
+        <figure><svg class="view" id="axial" viewBox="0 0 300 300" role="img" aria-label="Top-down axial view of the brain shifting along the phase-encoding axis"></svg><figcaption id="axialCap">Axial view from above. The solid outline is the image as realignment sees it; the dashed outline is where the brain really is. Shifts drawn &times;300.</figcaption></figure>
+        <figure><svg class="view" id="sagittal" viewBox="0 0 460 300" role="img" aria-label="Supine side view of the body in the scanner with the chest rising and the head nodding"></svg><figcaption>Side view, lying in the bore. The chest rises with each breath and the head tips slightly (pitch and <i>z</i>, drawn &times;300); this physical nod has the same sign in both phase-encoding directions.</figcaption></figure>
+      </div>
+      <canvas id="trace1" height="170" aria-label="Twenty seconds of apparent PE shift for both polarities and the physical nod"></canvas>
+      <div class="legend"><span><i class="sw accent"></i><b id="legPolA">LR</b> PE translation</span><span><i class="sw dash"></i><span id="legPolB">RL</span> PE translation (opposite polarity)</span><span><i class="sw blue"></i>physical nod, <i>z</i> translation</span></div>
+    </div>
+    <dl class="numbers">
+      <dt id="n1Shift"></dt><dd>apparent PE shift (RMS) at the HCP median BMI</dd>
+      <dt id="n1Ratio"></dt><dd>7T/3T shift in mm (1.54 from field strength and voxel geometry, before averaging)</dd>
+      <dt id="n1Sinc"></dt><dd>within-volume averaging factor at this TR and breathing rate</dd>
+      <dt id="n1Ppb"></dt><dd>the same field in parts per billion, equal at 3T and 7T</dd>
+      <dt id="n1Nod"></dt><dd>physical nod (<i>z</i>), identical in both directions</dd>
+    </dl>
+  </div>
+  <p class="note">In HCP, the PE translation reversed sign between opposite polarities in 99.6% of 3T participants and 96% at 7T. Field strength and voxel geometry predict a 7T/3T displacement ratio of 1.54; averaging over each TR lowers it to 1.41 at participants&rsquo; own breathing rates, against 1.38 observed.</p>
+</section>
+
+<section class="piece" id="censoring">
+  <p class="num">2</p>
+  <h2>Body size and frame censoring</h2>
+  <p class="lede">Raise BMI and the cyclic PE trace grows, FD crosses 0.20 mm on more breaths, and censoring (each flagged frame plus one before and two after) spreads across the run. Removing or filtering the field component keeps genuine movement flagged.</p>
+  <div class="controls">
+    <span class="slider"><span class="lbl">BMI:</span><input type="range" id="bmi" min="20" max="35" step="0.5" aria-label="Body mass index"><span class="val" id="bmiVal"></span></span>
+    <span><span class="lbl">FD from:</span><button type="button" class="linkbtn" data-method="raw">Raw parameters</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-method="pe_bandstop">PE band-stop</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-method="field">Field removed (belt)</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-method="lowpass">0.10 Hz low-pass</button></span>
+    <span class="slider"><span class="lbl">Threshold:</span><input type="range" id="thr" min="0" max="1" step="0.001" aria-label="Censoring threshold"><span class="val" id="thrVal"></span></span>
+    <label><input type="checkbox" id="jerk"> Add a real head jerk</label>
+  </div>
+  <div class="grid">
+    <div>
+      <canvas id="fdPlot" height="330" aria-label="PE translation, framewise displacement with censored frames, and the full-run censoring map"></canvas>
+      <div class="legend"><span><i class="sw accent"></i>PE translation</span><span><i class="sw"></i>framewise displacement</span><span><i class="sw red"></i>censored frames</span><span class="small">Click the full-run map to move the three-minute window.</span></div>
+      <p class="status" id="fdStatus"></p>
+    </div>
+    <dl class="numbers">
+      <dt id="n2Pct"></dt><dd id="n2PctLbl">of frames censored</dd>
+      <dt id="n2Raw"></dt><dd id="n2RawLbl">censored by raw FD at 0.20 mm</dd>
+      <dt id="n2Mean"></dt><dd id="n2MeanLbl">mean FD</dd>
+      <dt id="n2Field"></dt><dd>field shift (RMS PE translation)</dd>
+    </dl>
+  </div>
+  <p class="note">HCP 3T, raw FD at 0.20 mm: mean frame loss 39% (BMI under 25), 61% (25&ndash;30) and 85% (30 or more); after field removal 21%, 32% and 49%. Cohort median FD fell from 0.153 mm (raw) to 0.121 mm (field removed) and 0.017 mm (0.10 Hz low-pass), so low-pass thresholds need rescaling to about 0.02&ndash;0.03 mm.</p>
+</section>
+
+<section class="piece" id="nyquist">
+  <p class="num">3</p>
+  <h2>TR, breathing rate and Nyquist</h2>
+  <p class="lede">Motion parameters sample breathing once per volume. At TR 0.72 s every breath peak is caught; once breathing passes the Nyquist limit, 1/(2&middot;TR), the samples fold into a slower false wave that fixed notch filters miss.</p>
+  <div class="controls">
+    <span class="slider"><span class="lbl">TR:</span><input type="range" id="tr" min="0.5" max="3" step="0.01" aria-label="Repetition time"><span class="val" id="trVal"></span></span>
+    <span><span class="lbl">Presets:</span><button type="button" class="linkbtn" data-tr="0.72">0.72 s</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-tr="1.0">1.0 s</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-tr="1.4">1.4 s</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-tr="2.0">2.0 s</button></span>
+    <span class="slider"><span class="lbl">Breathing:</span><input type="range" id="rate3" min="10" max="28" step="0.5" aria-label="Breathing rate"><span class="val" id="rate3Val"></span></span>
+  </div>
+  <div class="grid">
+    <div>
+      <canvas id="nyqPlot" height="250" aria-label="Breathing waveform, one sample per volume, and detected peaks"></canvas>
+      <div class="legend"><span><i class="sw blue"></i>true breathing</span><span><i class="sw dot"></i>one sample per volume</span><span><i class="sw accent"></i>what the motion file shows</span><span><span style="color:var(--accent)">&#9650;</span> detected peaks</span></div>
+      <p class="status" id="nyqStatus"></p>
+    </div>
+    <dl class="numbers">
+      <dt id="n3Nyq"></dt><dd>Nyquist limit, 1/(2&middot;TR)</dd>
+      <dt id="n3True"></dt><dd>true breathing rate</dd>
+      <dt id="n3Alias"></dt><dd>rate the samples show</dd>
+      <dt id="n3Peaks"></dt><dd>rate from peak detection on the samples</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="piece" id="cli">
+  <p class="num">4</p>
+  <h2>The matching <code style="font-size:.9em">neuroresp motion</code> command</h2>
+  <p class="lede">The command below follows the settings above: scanner, TR, phase-encoding axis, FD method and threshold. Choose the format of your motion file.</p>
+  <div class="controls">
+    <span><span class="lbl">Command:</span><button type="button" class="linkbtn" data-cmd="decensor">decensor</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-cmd="track">track</button></span>
+    <span id="methodBox"><span class="lbl">Method:</span><button type="button" class="linkbtn" data-cmethod="pe_bandstop">PE band-stop</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-cmethod="field">field (belt)</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-cmethod="lowpass">low-pass</button></span>
+    <label><span class="lbl">Motion file:</span><select id="fmt" aria-label="Motion file format"><option value="fmriprep">fMRIPrep confounds</option><option value="hcp">HCP Movement_Regressors</option><option value="afni_1d">AFNI .1D</option><option value="spm">SPM rp_*.txt</option></select></label>
+  </div>
+  <div class="copy">
+    <button type="button" class="box" id="copyCli">Copy command</button> <span class="small" id="copyStatus" role="status"></span>
+    <pre id="cliCode"></pre>
+  </div>
+  <p class="note" id="cliNote"></p>
+</section>
+
+<div class="prose">
+<h2 style="margin-top:52px">How the numbers are set</h2>
+<p>The page simulates one 14.4-minute resting run per setting. A breathing signal with natural breath-to-breath variation and occasional sighs drives three components of the six motion parameters: the field shift on the PE axis (0.0375 mm per respiratory SD at the HCP median BMI, with smaller field-locked roll and yaw), the physical nod (<i>z</i> 0.018 mm, pitch 0.011&deg;, <i>y</i> 0.004 mm), and head motion the belt does not predict. The field amplitude rises with BMI at the rate implied by the HCP regression (&beta; = 0.74 on log amplitude). The unpredicted motion was tuned so that raw, field-removed, band-stop and low-pass FD reproduce the HCP 3T censoring rates and FD medians above. Filters, FD and censoring follow <code>neuroresp.motion</code>: fourth-order Butterworth filters applied forwards and backwards, Power FD with a 50 mm head radius, and one frame before and two after each flagged frame.</p>
+<p>Source: Lindsay, S. (2026). Respiratory magnetic field shifts in fMRI realignment parameters: body size bias in motion censoring and belt-free breath timing. The routines are in <a href="https://github.com/brain-body-cognition/neuroresp">neuroresp</a>; see the <a href="../../usage/#motion-tracking-and-fd-decensoring">motion usage guide</a> and <a href="../../approach/#motion-censoring-and-head-nodding">scientific approach</a>.</p>
+</div>
+<p class="licence">&copy; 2026 Shane Lindsay. Text and figures licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; code under the MIT licence as part of <a href="https://github.com/brain-body-cognition/neuroresp">neuroresp</a>.</p>
+</main>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

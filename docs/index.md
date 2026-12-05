@@ -7,6 +7,7 @@ Public neuroimaging cohorts often lack usable belt traces. Some datasets omit re
 ## Selecting a workflow
 
 Choose the command matching your recording format. For synthetic coupled recordings with known breath timing and lung mechanics, see the sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic).
+For how breathing shifts fMRI images and inflates framewise displacement, try the [interactive respiratory motion explainer](https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/).
 
 | Available data | Command | What it recovers |
 | :--- | :--- | :--- |

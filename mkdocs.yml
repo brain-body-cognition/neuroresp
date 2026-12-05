@@ -4,11 +4,15 @@ site_url: https://brain-body-cognition.github.io/neuroresp/
 repo_url: https://github.com/brain-body-cognition/neuroresp
 theme:
   name: material
-  logo: assets/logo.png
+  font: false
+  logo: assets/bbc-logo.png
+  favicon: assets/bbc-logo.png
   palette:
     - scheme: default
-      primary: teal
-      accent: cyan
+      primary: custom
+      accent: custom
+extra_css:
+  - stylesheets/extra.css
 nav:
   - Overview: index.md
   - Installation: installation.md
@@ -25,3 +29,6 @@ nav:
       - 5. Waveform rescue and cross-sensor replay: tutorials/cross-sensor-replay-and-fusion.md
   - Outputs & Quality Control: outputs.md
   - FAQ & Troubleshooting: faq.md
+  - Interactive explainers:
+      - Respiratory motion in fMRI: https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/
+      - phrenic breathing simulator: https://brain-body-cognition.github.io/phrenic/

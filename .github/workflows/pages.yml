@@ -24,6 +24,8 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install mkdocs-material
       - run: mkdocs build --strict --site-dir _site
+      # Standalone interactive explainers sit beside the MkDocs pages.
+      - run: cp -R explainers _site/explainers
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
