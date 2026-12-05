@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 (2026-12-05)
+
+- **Motion and FD decensoring (`motion`):** Added 2D quadrature respiratory gains and `field_energy_share` to `neuroresp.motion`; added separate `--raw-threshold-mm` support for rescaled low-pass FD comparisons; and made `--edge` trimming explicit across all decensoring methods (defaulting to `10` for reference-locked `pe`/`field` and `0` for filter-only methods).
+- **Hybrid waveform rescue and belt timing (`fuse`, `belt`):** Added `fuse_waveforms` for precision-weighted belt + MRI B0 + ECG rescue across clipped or dropped stretches, and widened `clean_belt`'s default timing band to `0.05-1.00 Hz` to prevent AR(1) filter ringing.
+- **Forward simulator split into `phrenic`:** Moved the mechanistic forward simulator (`simulate`) into the standalone sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) while keeping full output and workflow interoperability (`phrenic simulate` outputs plug directly into `neuroresp`).
+- **Documentation and repository home:** Migrated the repository to `brain-body-cognition/neuroresp`, deployed MkDocs documentation with rendered tutorials to GitHub Pages, and added the interactive respiratory motion explainer.
+
 ## 0.1.1 (2026-12-04)
 
 - Archival release minting the permanent Zenodo DOI alongside PyPI distribution.

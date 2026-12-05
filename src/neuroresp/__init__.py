@@ -4,7 +4,7 @@ from importlib import import_module
 
 from neuroresp.types import Acquisition, DenoiseDesign, ExtractionResult, RespSeries
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 _modules = {
     "analyse_airflow": "airflow",
     "run_extraction": "backends",
