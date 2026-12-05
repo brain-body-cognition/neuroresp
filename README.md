@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="https://brain-body-cognition.github.io/neuroresp/">Documentation</a> ·
+  <a href="https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/">Respiratory Motion Explainer</a> ·
   <a href="docs/approach.md">Scientific Approach</a> ·
   <a href="docs/comparisons.md">Comparisons &amp; Limits</a> ·
   <a href="docs/applications.md">Applications</a> ·
@@ -27,13 +28,16 @@
 
 ---
 
+> [!NOTE]
+> **Sister package (forward respiratory modelling):** `neuroresp` works backwards from recorded fMRI, MEG, ECG, belts, and airflow to extract breathing and clean brain scans. For mechanistic forward simulation of lung mechanics, gas exchange, and coupled multi-sensor recordings, see our companion package [**`phrenic`**](https://github.com/brain-body-cognition/phrenic) and its [**interactive breathing simulator**](https://brain-body-cognition.github.io/phrenic/).
+
 `neuroresp` is a Python toolkit for recovering, cleaning, and denoising human breathing in neuroimaging and physiology studies.
 
 - **Measure breathing from peripheral sensors:** Clean pneumatic and dual-band RIP belts (with clipping and loose-strap detection and optional four-state chest-wall segmentation), and extract breath timing, relative pauses, motor shape, and calibrated ventilation from spirometers and nasal cannulas.
 - **Recover breathing from brain scans when belts are missing or clipped:** Extract breathing directly from raw multiband or single-band fMRI slices, fast-TR motion logs, chest ECG in MEG/EEG, and continuous MEG head-position coils, or bridge clipped belt stretches with fMRI breaths from the same scan.
 - **Remove respiratory artefacts from fMRI:** Build fast phase and slow vascular nuisance regressors for `fMRIPrep`, `nilearn`, and post-`tedana` multi-echo pipelines, and strip respiratory field shifts from framewise displacement before volume censoring.
 
-Every method relies on signal physics with no training data, writing breath tables, BIDS-style physiology streams, and visual quality reports in one shared format. For mechanistic forward simulation of lung mechanics, gas exchange, and coupled multi-sensor recordings, see the sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) ([interactive browser simulator](https://brain-body-cognition.github.io/phrenic/)).
+Every method relies on signal physics with no training data, writing breath tables, BIDS-style physiology streams, and visual quality reports in one shared format.
 
 ![Real human recordings: breathing recovered from brain scans and ECG vs. direct references](https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/figures/hero_real_overlays.png)
 
@@ -96,7 +100,7 @@ The first echo in a multi-echo scan (`TE ≈ 10–14 ms`) carries minimal BOLD c
 
 ![Real multi-echo Echo-1 tracking vs nasal CO2 and post-tedana cleanup](https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/figures/readme_multiecho_echo1.png)
 
-*Figure 3. Left: Echo-1 slice stacking tracks direct nasal CO₂ across a TR 2.0 s multi-echo scan where whole-volume motion aliases (OpenNeuro `ds004662`). Right: orthogonal post-`tedana` Echo-1 regression cuts surviving fast breath-phase and slow respiratory variance across 30 resting scans (OpenNeuro `ds006926`).*
+*Figure 2. Left: Echo-1 slice stacking tracks direct nasal CO₂ across a TR 2.0 s multi-echo scan where whole-volume motion aliases (OpenNeuro `ds004662`). Right: orthogonal post-`tedana` Echo-1 regression cuts surviving fast breath-phase and slow respiratory variance across 30 resting scans (OpenNeuro `ds006926`).*
 
 ```sh
 # fMRIPrep / nilearn confounds
@@ -151,7 +155,7 @@ neuroresp fuse belt-rest derivatives/neuroresp/sub-01/rest --out fused-rest
 
 ![Rescuing clipped belt breaths with fMRI magnetic-field shifts](https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/figures/readme_clipping_rescue.png)
 
-*Figure 4. Raw 400 Hz abdominal belt (teal, left axis) alongside 3T fMRI phase-encoding shift (orange, right axis, TR 0.72 s) from a Human Connectome Project resting scan (Van Essen et al., 2013). During the sigh, the belt flattens at its 4095 upper rail (shaded) and then hits its 0 lower rail while the fMRI shift continues tracking the full excursion.*
+*Figure 3. Raw 400 Hz abdominal belt (teal, left axis) alongside 3T fMRI phase-encoding shift (orange, right axis, TR 0.72 s) from a Human Connectome Project resting scan (Van Essen et al., 2013). During the sigh, the belt flattens at its 4095 upper rail (shaded) and then hits its 0 lower rail while the fMRI shift continues tracking the full excursion.*
 
 See [Hybrid belt and MRI cycle fusion](docs/usage.md#hybrid-belt-and-mri-cycle-fusion) and [Outputs](docs/outputs.md#command-specific-outputs).
 
@@ -163,7 +167,7 @@ Most MEG and EEG studies record chest ECG without a breathing belt. Heart-rate v
 
 ![Single-lead ECG recovery vs. physical chest belt and NeuroKit2 across adult ageing](https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/figures/readme_ecg_schumann.png)
 
-*Figure 5. Left: ECG-derived breathing vs. a physical chest belt and heart-rate-only estimation in a 68-year-old adult. Right: rate concordance against physical chest belts across young adults, older adults, and one-week retest sessions in the PhysioNet Autonomic Aging dataset (51 adults, 98 resting runs; Schumann & Bär, 2022).*
+*Figure 4. Left: ECG-derived breathing vs. a physical chest belt and heart-rate-only estimation in a 68-year-old adult. Right: rate concordance against physical chest belts across young adults, older adults, and one-week retest sessions in the PhysioNet Autonomic Aging dataset (51 adults, 98 resting runs; Schumann & Bär, 2022).*
 
 ```sh
 neuroresp meg sub-01_task-rest_meg.fif --ecg-ch ECG001 --out derivatives/neuroresp/sub-01/meg --prefix sub-01_task-rest
@@ -173,9 +177,23 @@ Raw MEG recordings with continuous head localisation also capture breathing thro
 
 ![MEG head-coil motion vs. ECG-derived breathing](https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/figures/readme_meg_chpi_vs_ecg.png)
 
-*Figure 6. Mechanical head-coil motion (`cHPI`) aligned against independent ECG-derived respiration in a real human MEG recording (OpenNeuro `ds008861`).*
+*Figure 5. Mechanical head-coil motion (`cHPI`) aligned against independent ECG-derived respiration in a real human MEG recording (OpenNeuro `ds008861`).*
 
 See [ECG shape and heart rate in MEG and EEG](docs/approach.md#ecg-shape-and-heart-rate-in-meg-and-eeg), [Comparisons & Limits](docs/comparisons.md#benchmarks), and [Usage](docs/usage.md#recover-breathing-from-meg-and-eeg) for validation tables, `.npz` inputs, and polarity flags.
+
+---
+
+## Forward modelling and synthetic data (`phrenic`)
+
+Need synthetic ground truth to test a pipeline, demonstrate belt clipping and slow-TR aliasing, or explore lung and chest-wall mechanics? Use our sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) (or try its [interactive breathing simulator](https://brain-body-cognition.github.io/phrenic/) directly in your browser). The CSV, BIDS-physio TSV/JSON, and NPZ files written by `phrenic simulate` plug straight into `neuroresp`:
+
+```sh
+phrenic simulate --out demo --preset quiet_rest --duration-s 90 --sigh-times 18 \
+  --hold 42:6 --hold-phase peak --belt-clip-quantile 0.92 --loose 68:5
+neuroresp airflow demo/flow.csv --fs 100 --calibrated --out demo/airflow
+neuroresp belt demo/sub-sim_task-rest_desc-rip_physio.tsv.gz --dc-coupled --states --loose-min-s 0 --out demo/belt
+neuroresp meg demo/ecg.npz --source ecg --out demo/meg
+```
 
 ---
 
