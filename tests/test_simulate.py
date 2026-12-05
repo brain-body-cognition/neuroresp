@@ -719,9 +719,9 @@ def test_respome_trait_parameters_and_calibrated_defaults():
                                     mayer_amp_bpm=0.0, preset="quiet_rest", ppg_pwa_scale=0.0, seed=3)
     strong_ppg = simulate_respiration(duration_s=50, rate_sd_bpm=0, vt_cv=0, noise_level=0,
                                       mayer_amp_bpm=0.0, preset="quiet_rest", ppg_pwa_scale=1.6, seed=3)
-    assert ppg_height_range(strong_ppg) > ppg_height_range(flat_ppg) + 0.12
+    assert ppg_height_range(strong_ppg) > ppg_height_range(flat_ppg) + 0.06
     ageing = simulate_respiration(duration_s=40, preset="healthy_ageing", seed=3)
-    assert ageing["params"]["ppg_pwa_scale"] == pytest.approx(0.45)
+    assert ageing["params"]["ppg_pwa_scale"] == pytest.approx(0.60)
 
     # 4. Baseline EtCO2 shifts capnogram plateau level directly.
     low_co2 = simulate_respiration(duration_s=40, rate_sd_bpm=0, vt_cv=0, noise_level=0,

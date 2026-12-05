@@ -158,14 +158,14 @@ def _ppg(
     mayer_beats = np.interp(beats, clock, mayer_ppg)
     if pmus is not None:
         effort_beats = np.clip(np.interp(beats, time, pmus) / 7.5, 0.0, 3.0)
-        riav = ppg_pwa_scale * (0.04 * exp_beats + 0.14 * effort_beats)
+        riav = ppg_pwa_scale * (0.020 * exp_beats + 0.070 * effort_beats)
         ptt_beats = 0.20 + 0.010 * effort_beats - 0.006 * mayer_beats
     else:
-        riav = ppg_pwa_scale * (0.12 * exp_beats)
+        riav = ppg_pwa_scale * (0.055 * exp_beats)
         ptt_beats = 0.20 + 0.008 * exp_beats - 0.006 * mayer_beats
     pulse_amp = np.clip(1.0 - riav, 0.30, 1.45)
     ppg = (
-        -0.15 * np.clip(expansion, -1.5, 1.5)
+        -0.08 * np.clip(expansion, -1.5, 1.5)
         - 0.05 * mayer_amp_bpm * mayer_ppg
         + (0.45 * motion if motion is not None else 0.0)
         + noise * rng.standard_normal(len(clock))

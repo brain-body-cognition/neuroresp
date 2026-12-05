@@ -86,7 +86,7 @@ PRESET_SHARED_DEFAULTS: dict[str, dict[str, float]] = {
     "seated_rest": {"rsa_amp_bpm": 3.0},
     "slow_deep": {"rate_bpm": 6.0, "rate_sd_bpm": 0.35, "vt_l": 0.85, "vt_cv": 0.05, "rsa_amp_bpm": 11.0},
     "fast_stressed": {"rate_bpm": 22.0, "rate_sd_bpm": 1.6, "vt_l": 0.36, "vt_cv": 0.10, "rsa_amp_bpm": 3.0},
-    "healthy_ageing": {"rate_bpm": 14.0, "vt_l": 0.46, "rsa_amp_bpm": 0.8, "mayer_amp_bpm": 3.0, "ppg_pwa_scale": 0.45},
+    "healthy_ageing": {"rate_bpm": 14.0, "vt_l": 0.46, "rsa_amp_bpm": 0.8, "mayer_amp_bpm": 3.0, "ppg_pwa_scale": 0.60},
     "restrictive_stiff": {"rate_bpm": 22.0, "rate_sd_bpm": 0.8, "vt_l": 0.32, "vt_cv": 0.06, "rsa_amp_bpm": 3.0},
     "nrem_sleep": {"rate_bpm": 12.0, "rate_sd_bpm": 0.25, "vt_l": 0.46, "vt_cv": 0.03, "rsa_amp_bpm": 4.5},
     "rem_sleep": {"rate_bpm": 16.0, "rate_sd_bpm": 2.8, "vt_l": 0.38, "vt_cv": 0.24, "rsa_amp_bpm": 3.5},
