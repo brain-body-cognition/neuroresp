@@ -11,6 +11,7 @@ import pandas as pd
 from scipy.signal import butter, sosfiltfilt
 from scipy.stats import rankdata
 
+from . import __version__
 from .belt_states import segment_belt_states
 from .breaths import segment_breaths, summarize_respiration
 from .io import check_output_collisions, respiration_table
@@ -70,19 +71,19 @@ def detect_loose_belt(raw, fs, *, rel_thresh=0.15, min_s=4.0) -> np.ndarray:
 
 
 def clean_belt(raw, fs, *, start_time=0.0, lower_rail=None, upper_rail=None,
-               band_hz=(0.05, 1.00), rv_window_s=6.0, polarity_known="true", loose_min_s=4.0,
+               band_hz=(0.05, 1.00), rv_window_s=6.0, polarity_known="unknown", loose_min_s=4.0,
                compute_shape=False, dc_coupled=False, states=False):
     """Return a tracker, complete cycles, descriptives and sensor-quality masks.
 
-    The tracker's historical *_mm fields contain native belt units. Flatline
-    and clipping are sensor QC; a flat belt alone cannot identify apnoea.
+    The tracker's respiration column contains native belt units. Flatline and
+    clipping are sensor QC; a flat belt alone cannot identify apnoea.
     Set compute_shape=True to describe belt rise/fall asymmetry. Chest-wall
     motion and sensor coupling can shift these times relative to airway flow.
     Set states=True to attach chest-wall states to resp.belt_states. DC-coupled
     recordings use explicit rails only, preserving real plateaus.
     """
     x = _samples(raw, fs)
-    if polarity_known not in ("true", "false") or not np.isfinite(start_time) or rv_window_s <= 0:
+    if polarity_known not in ("true", "false", "unknown") or not np.isfinite(start_time) or rv_window_s <= 0:
         raise ValueError("Invalid polarity, start time or RV window")
     low, high = band_hz
     if not 0 < low < high < fs / 2:
@@ -259,8 +260,8 @@ def cli_run(argv=None):
     parser.add_argument("--upper-rail", type=float, help="Known upper saturation limit in signal units")
     parser.add_argument("--loose-min-s", type=float, default=4.0,
                         help="Minimum loose-strap duration in seconds (<= 0 disables detection)")
-    parser.add_argument("--polarity-known", choices=("true", "false"), default="true",
-                        help="true when an increasing belt signal denotes inspiration")
+    parser.add_argument("--polarity-known", choices=("true", "false", "unknown"), default="unknown",
+                        help="true when an increasing belt signal denotes inspiration (default: unknown)")
     parser.add_argument("--no-plot", action="store_true", help="Skip the QC figure")
     args = parser.parse_args(argv)
     out = args.out
@@ -287,12 +288,14 @@ def cli_run(argv=None):
     table = respiration_table(resp)
     table.to_csv(out / "respiration.csv", index=False)
     breaths.to_csv(out / "breaths.tsv", sep="\t", index=False, na_rep="n/a")
-    physio = table[["raw_pe_mm", "respiration_mm", "phase_rad", "rv_amp", "rvt"]].rename(
-        columns={"raw_pe_mm": "raw_belt", "respiration_mm": "respiratory"})
+    physio = table[["raw_pe_mm", "respiration", "phase_rad", "rv_amp", "rvt"]].rename(
+        columns={"raw_pe_mm": "raw_belt", "respiration": "respiratory"})
     for name, mask in masks.items():
         physio[name] = mask.astype(int)
     physio.to_csv(out / (stem + ".tsv.gz"), sep="\t", header=False, index=False, na_rep="n/a")
-    units = meta.get(meta["SelectedColumn"], {}).get("Units", "arbitrary units")
+    units = meta.get(meta["SelectedColumn"], {}).get("Units", "a.u.")
+    summary["units"] = units
+    summary["neuroresp_version"] = __version__
     side = dict(SamplingFrequency=fs, StartTime=start, Columns=list(physio.columns),
                 PolarityKnown=args.polarity_known, respiratory={"Units": units},
                 raw_belt={"Units": units}, rv_amp={"Units": units}, rvt={"Units": f"{units}/s"},
@@ -301,7 +304,7 @@ def cli_run(argv=None):
                 observed={"Description": "Finite belt sample with usable sensor coverage. Sustained sensor loss is excluded."})
     metadata = dict(source="belt", sampling_rate_hz=fs, start_time_s=start, units=units,
                     polarity_known=args.polarity_known, qc=resp.qc,
-                    tracker_units=f"raw_pe_mm and respiration_mm contain native belt units ({units}).")
+                    tracker_units=f"raw_pe_mm and respiration contain native belt units ({units}).")
     if args.loose_min_s != 4.0:
         metadata["loose_min_s"] = args.loose_min_s
     if args.dc_coupled:

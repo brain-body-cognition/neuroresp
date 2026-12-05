@@ -76,22 +76,22 @@ def test_dc_holds_and_explicit_rails():
     t, x = trapezoid()
     _, _, _, ac = clean_belt(x, FS)
     assert ac["rail_clipped"][x == 1].all()
-    resp, _, summary, dc = clean_belt(x, FS, states=True, dc_coupled=True)
+    resp, _, summary, dc = clean_belt(x, FS, states=True, dc_coupled=True, polarity_known="true")
     assert not dc["rail_clipped"].any()
     assert summary["belt_states"]["peak_dwell_s"] == pytest.approx(.6, abs=.31)
     assert resp.belt_states.summary == summary["belt_states"]
     # The timing QC retains empirical clipping, but state analysis ignores it.
-    single, _, _, ac_states = clean_belt(x, FS, states=True)
+    single, _, _, ac_states = clean_belt(x, FS, states=True, polarity_known="true")
     np.testing.assert_array_equal(ac_states["rail_clipped"], ac["rail_clipped"])
     pd.testing.assert_frame_equal(single.belt_states.cycles, resp.belt_states.cycles)
-    clipped, _, _, rails = clean_belt(x, FS, dc_coupled=True, states=True, upper_rail=1.)
+    clipped, _, _, rails = clean_belt(x, FS, dc_coupled=True, states=True, upper_rail=1., polarity_known="true")
     assert rails["rail_clipped"][x == 1].all()
     assert not rails["rail_clipped"][x == 0].any()
     grid = clipped.belt_states.time_s
     plateau = (grid % 4 > 1.25) & (grid % 4 < 1.75)
     assert (clipped.belt_states.states[plateau] == 999).all()
     assert np.isnan(clipped.belt_states.cleaned[plateau]).all()
-    ac_clipped, _, _, _ = clean_belt(x, FS, states=True, upper_rail=1.)
+    ac_clipped, _, _, _ = clean_belt(x, FS, states=True, upper_rail=1., polarity_known="true")
     assert np.isnan(ac_clipped.belt_states.cleaned[plateau]).all()
 
 
@@ -117,7 +117,7 @@ def test_gap_splits_segments(gap_kind):
 def test_loose_sensor_and_empty_summary():
     t, x = trapezoid()
     x[(t >= 25) & (t < 35)] = .5
-    resp, _, _, masks = clean_belt(x, FS, states=True, dc_coupled=True)
+    resp, _, _, masks = clean_belt(x, FS, states=True, dc_coupled=True, polarity_known="true")
     assert masks["loose_belt"][(t > 26) & (t < 34)].all()
     assert resp.belt_states.summary["n_state_segments"] == 2
     empty = segment_belt_states(np.full_like(x, np.nan), FS)
@@ -152,11 +152,17 @@ def test_interruption_is_not_an_extra_cycle():
 
 def test_polarity_guard():
     _, x = trapezoid()
+    for polarity in ("false", "unknown"):
+        with pytest.raises(ValueError, match="known polarity"):
+            segment_belt_states(x, FS, polarity_known=polarity)
+        with pytest.raises(ValueError, match="known polarity"):
+            clean_belt(x, FS, states=True, polarity_known=polarity)
     with pytest.raises(ValueError, match="known polarity"):
-        segment_belt_states(x, FS, polarity_known="false")
-    with pytest.raises(ValueError, match="known polarity"):
-        clean_belt(x, FS, states=True, polarity_known="false")
-    assert clean_belt(x, FS, polarity_known="false")[0].belt_states is None
+        clean_belt(x, FS, states=True)
+    resp, breaths, summary, _ = clean_belt(x, FS)
+    assert resp.belt_states is None
+    assert summary["polarity_known"] == "unknown"
+    assert set(breaths["polarity_known"]) == {"unknown"}
 
 
 def test_dual_band_and_cli_states(tmp_path, monkeypatch):
@@ -191,7 +197,8 @@ def test_dual_band_and_cli_states(tmp_path, monkeypatch):
     monkeypatch.setattr(Figure, "savefig", check_figure)
     out = tmp_path / "states"
     assert main(["belt", str(path), "--column", "chest", "--second-column", "abdomen",
-                 "--fs", str(FS), "--states", "--dc-coupled", "--out", str(out)]) == 0
+                 "--fs", str(FS), "--states", "--dc-coupled", "--polarity-known", "true",
+                 "--out", str(out)]) == 0
     cycles = pd.read_csv(out / "belt_states.tsv", sep="\t")
     runs = pd.read_csv(out / "belt_state_runs.tsv", sep="\t")
     assert cycles.segment.nunique() == 2
@@ -236,25 +243,26 @@ def test_dual_band_no_overlap_and_negative_correlation(tmp_path):
 def test_long_holds_loose_min_s(tmp_path):
     t = np.arange(70*FS)/FS
     x = np.interp(t % 10, [0, 1.5, 6.5, 8, 10], [0, 1, 1, 0, 0])
-    default, _, _, masks = clean_belt(x, FS, states=True, dc_coupled=True)
+    default, _, _, masks = clean_belt(x, FS, states=True, dc_coupled=True, polarity_known="true")
     assert masks["loose_belt"].any()
     assert default.belt_states.cycles.empty
     for minimum in (8, 0, -1):
-        resp, _, _, masks = clean_belt(x, FS, states=True, dc_coupled=True, loose_min_s=minimum)
+        resp, _, _, masks = clean_belt(x, FS, states=True, dc_coupled=True, loose_min_s=minimum,
+                                       polarity_known="true")
         assert not masks["loose_belt"].any()
         assert resp.belt_states.summary["peak_dwell_s"] == pytest.approx(5., abs=.31)
     path = tmp_path / "hold.csv"
     pd.DataFrame({"belt": x}).to_csv(path, index=False)
     out = tmp_path / "holds"
     assert main(["belt", str(path), "--fs", str(FS), "--states", "--dc-coupled",
-                 "--loose-min-s", "0", "--no-plot", "--out", str(out)]) == 0
+                 "--polarity-known", "true", "--loose-min-s", "0", "--no-plot", "--out", str(out)]) == 0
     summary = json.loads((out / "summary.json").read_text())
     assert summary["loose_fraction"] == 0
     assert summary["belt_states"]["peak_dwell_s"] == pytest.approx(5., abs=.31)
     # Disabling loose detection still excludes explicit saturation from both
     # state segmentation and timing coverage for long rail runs.
     resp, _, _, masks = clean_belt(x, FS, states=True, dc_coupled=True,
-                                  loose_min_s=0, upper_rail=1.)
+                                  loose_min_s=0, upper_rail=1., polarity_known="true")
     assert not masks["observed"][x == 1].any()
     plateau = (resp.belt_states.time_s % 10 > 2) & (resp.belt_states.time_s % 10 < 6)
     assert (resp.belt_states.states[plateau] == 999).all()

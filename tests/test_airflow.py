@@ -93,7 +93,7 @@ def test_nasal_pressure_drift_upsampling_polarity_and_gaps():
     for start, stop in ((30, 35), (60, 64), (90, 91)):
         inside = (resp.time_s >= start-2) & (resp.time_s <= stop-2-1/fs)
         assert not out["masks"]["observed"][inside].any()
-        assert np.isnan(resp.respiration_mm[inside]).all()
+        assert np.isnan(resp.respiration[inside]).all()
         assert not ((b.start_s < stop-2) & (b.end_s > start-2)).any()
     assert out["masks"]["flatline"][int(60*60):int(64*60)-10].all()
     assert out["masks"]["rail_clipped"][int(90*60):int(91*60)-10].all()
@@ -169,6 +169,9 @@ def test_cli_roundtrip(tmp_path, bids):
     assert main(["airflow", str(path), "--out", str(out), "--inspiration-negative", "--calibrated", *args]) == 0
     assert (out / "qc.png").is_file() is (not bids)
     s = json.loads((out / "summary.json").read_text())
+    from neuroresp import __version__
+    assert s["neuroresp_version"] == __version__
+    assert s["units"] == "L"
     assert s["n_segments"] == 2 and s["cycle_rate_median_bpm"] == pytest.approx(15, abs=.2)
     assert len(pd.read_csv(out / "breaths.tsv", sep="\t")) == s["n_breaths"]
     side = json.loads(next(out.glob("*_desc-airflow_physio.json")).read_text())
@@ -195,7 +198,10 @@ def test_plain_tsv_preserves_empty_cells_and_named_header(tmp_path):
     table = pd.read_csv(out / "respiration.csv")
     assert table.time_s.iloc[-1] == pytest.approx((len(x)-1)/fs)
     assert not table.loc[table.time_s.between(20, 22.9), "observed_mask"].any()
-    assert json.loads((out / "metadata.json").read_text())["selected_column"] == "Flow [L/s]"
+    meta = json.loads((out / "metadata.json").read_text())
+    assert meta["selected_column"] == "Flow [L/s]"
+    assert meta["units"] == "a.u."
+    assert json.loads((out / "summary.json").read_text())["units"] == "a.u."
 
 
 @pytest.mark.realdata
@@ -300,10 +306,10 @@ def test_integrated_volume_retains_pause_phase_in_denoise(tmp_path):
           "--out", str(out), "--no-plot"])
     track = pd.read_csv(out/"respiration.csv")
     full, empty = 535, 775
-    assert track.respiration_mm[full] - track.respiration_mm[empty] == pytest.approx(.6)
+    assert track.respiration[full] - track.respiration[empty] == pytest.approx(.6)
     assert abs(track.phase_rad[full]) > .85*np.pi
     assert abs(track.phase_rad[empty]) < .15*np.pi
-    np.testing.assert_allclose(track.rv_amp, track.respiration_mm.rolling(600, center=True, min_periods=1).std(ddof=0))
+    np.testing.assert_allclose(track.rv_amp, track.respiration.rolling(600, center=True, min_periods=1).std(ddof=0))
     assert np.allclose(track.time_s[track.peak] % 4, 1.2)
     assert np.allclose(track.time_s[track.trough] % 4, 3.5)
     side = json.loads(next(out.glob("*physio.json")).read_text())

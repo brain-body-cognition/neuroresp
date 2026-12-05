@@ -131,7 +131,8 @@ def test_meg_cycle_output_respects_polarity(tmp_path, monkeypatch, ambiguous):
     t = np.arange(480) / meg.FS_FEAT
     phase = t * 2 * np.pi * 0.25
     valid = (t < 42) | (t > 50)
-    resp = dict(wave=np.cos(phase), phase=phase, valid=valid, rate_bpm=t*0+15, hr_bpm=t*0+60,
+    observed = np.ones(len(t), dtype=bool)
+    resp = dict(wave=np.cos(phase), phase=phase, valid=valid, observed=observed, rate_bpm=t*0+15, hr_bpm=t*0+60,
                 env=np.ones(len(t)), f_resp=0.25, rate_morph_bpm=15, rate_rsa_bpm=15,
                 frac_good_beats=1.0, coverage_frac=valid.mean(), polarity_confidence=0.1 if ambiguous else 0.8,
                 polarity_ambiguous=ambiguous)
@@ -139,6 +140,11 @@ def test_meg_cycle_output_respects_polarity(tmp_path, monkeypatch, ambiguous):
     main(["meg", "recording.fif", "--out", str(tmp_path), "--no-plot"])
     breaths = pd.read_csv(tmp_path / "breaths.tsv", sep="\t")
     summary = json.loads((tmp_path / "summary.json").read_text())
+    table = pd.read_csv(tmp_path / "respiration.csv")
+    assert table["observed_mask"].all() and not table["valid"].all()
+    from neuroresp import __version__
+    assert summary["neuroresp_version"] == __version__
+    assert summary["units"] == "a.u."
     assert summary["n_breaths"] == len(breaths) > 10 and summary["n_segments"] == 2
     assert not ((breaths.start_s < 42) & (breaths.end_s > 50)).any()
     assert set(breaths.source) == {"ecg"}
@@ -379,21 +385,24 @@ def test_fuse_cli_writes_fused_respiration_with_optional_ecg(tmp_path):
         d.mkdir()
     pd.DataFrame(columns=COLUMNS).to_csv(belt_dir / "breaths.tsv", sep="\t", index=False)
     pd.DataFrame(columns=COLUMNS).to_csv(mri_dir / "breaths.tsv", sep="\t", index=False)
-    pd.DataFrame({"time_s": t, "respiration_mm": clipped, "rail_clipped": bad.astype(int)}).to_csv(
+    pd.DataFrame({"time_s": t, "respiration": clipped, "rail_clipped": bad.astype(int)}).to_csv(
         belt_dir / "respiration.csv", index=False,
     )
-    pd.DataFrame({"time_s": t[::2], "respiration_mm": -1.5 * true_wave[::2]}).to_csv(
+    pd.DataFrame({"time_s": t[::2], "respiration": -1.5 * true_wave[::2]}).to_csv(
         mri_dir / "respiration.csv", index=False,
     )
-    pd.DataFrame({"time_s": t[::2], "respiration_mm": 0.8 * true_wave[::2]}).to_csv(
+    pd.DataFrame({"time_s": t[::2], "respiration": 0.8 * true_wave[::2]}).to_csv(
         ecg_dir / "respiration.csv", index=False,
     )
 
     assert cli_run([str(belt_dir), str(mri_dir), "--ecg", str(ecg_dir), "--out", str(out_dir), "--no-plot"]) == 0
     fused_csv = pd.read_csv(out_dir / "fused_respiration.csv")
-    assert {"time_s", "respiration_mm", "respiration_sd", "p05", "p95", "belt_bad"}.issubset(fused_csv)
-    assert float(np.corrcoef(fused_csv["respiration_mm"], true_wave)[0, 1]) > 0.99
+    assert {"time_s", "respiration", "respiration_sd", "p05", "p95", "belt_bad"}.issubset(fused_csv)
+    assert float(np.corrcoef(fused_csv["respiration"], true_wave)[0, 1]) > 0.99
     summary = json.loads((out_dir / "summary.json").read_text())
+    from neuroresp import __version__
+    assert summary["neuroresp_version"] == __version__
+    assert summary["units"] == "a.u."
     assert summary["waveform_rescue"]["rescued_fraction"] > 0.15
     assert summary["waveform_rescue"]["aux_weights"]["mri"] > 0.0
     assert summary["waveform_rescue"]["aux_weights"]["ecg"] > 0.0

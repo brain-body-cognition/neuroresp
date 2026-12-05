@@ -77,7 +77,7 @@ def test_quadrature_gains_and_field_energy_share(tmp_path):
     assert shares[2] < 0.001
     assert np.isnan(shares[1])
     ref_csv = tmp_path / "ref.csv"
-    pd.DataFrame({"time_s": t, "respiration_mm": ref}).to_csv(ref_csv, index=False)
+    pd.DataFrame({"time_s": t, "respiration": ref}).to_csv(ref_csv, index=False)
     p_file, n_file = tmp_path / "pos.txt", tmp_path / "neg.txt"
     np.savetxt(p_file, pos)
     np.savetxt(n_file, neg)
@@ -166,9 +166,10 @@ def test_track_midpoint_clock_and_breaths(run_motion):
     assert resp.time_s[0] == pytest.approx(.5 * tr)
     assert resp.time_s[-1] <= (len(p) - .5) * tr + 1e-12
     truth = -.42 * np.sin(2 * np.pi * .28 * resp.time_s)
-    assert np.corrcoef(resp.respiration_mm[250:-250], truth[250:-250])[0, 1] > .999
+    assert np.corrcoef(resp.respiration[250:-250], truth[250:-250])[0, 1] > .999
     assert (breaths.source == "motion").all() and (breaths.polarity_known == "false").all()
     assert summary["cycle_rate_median_bpm"] == pytest.approx(.28 * 60, rel=.02)
+    assert summary["units"] == "mm"
     assert summary["n_breaths"] == len(breaths) and len(breaths) > 110
 
 
@@ -183,21 +184,26 @@ def test_motion_cli_outputs(tmp_path, run_motion):
         return json.loads((target / "summary.json").read_text())
 
     tracked = run("track", path, "--tr", tr, "--pe-axis", 1)
-    assert tracked["source"] == "motion"
+    from neuroresp import __version__
+    assert tracked["source"] == "motion" and tracked["units"] == "mm"
+    assert tracked["neuroresp_version"] == __version__
+    assert json.loads((out / "track/metadata.json").read_text())["units"] == "mm"
     assert len(pd.read_csv(out / "track/breaths.tsv", sep="\t")) == tracked["n_breaths"]
     decoded = run("decensor", path, "--tr", tr, "--method", "pe", "--pe-axis", 1,
                   "--reference", out / "track/respiration.csv", "--plot")
-    assert decoded["recovered"] > 0
+    assert decoded["recovered"] > 0 and decoded["neuroresp_version"] == __version__
     assert (out / "decensor/fd.png").read_bytes().startswith(b"\x89PNG")
     assert len(pd.read_csv(out / "decensor/fd.tsv", sep="\t")) == len(p) - 20
     gainfile = tmp_path / "gain.txt"
     np.savetxt(gainfile, np.array([1., -2.]))
-    assert run("separate", gainfile, gainfile)["pairs"] == 2
+    sep_summary = run("separate", gainfile, gainfile)
+    assert sep_summary["pairs"] == 2 and sep_summary["neuroresp_version"] == __version__
     components = pd.read_csv(out / "separate/components.tsv", sep="\t")
     np.testing.assert_allclose(components.rigid, [1, -2])
     np.testing.assert_allclose(components.field, 0)
-    assert run("ppb", .1044, "--voxel-mm", 2, "--pe-steps", 90, "--effective-echo-spacing",
-               .00058, "--larmor-mhz", 123.25)["output_units"] == "ppb"
+    ppb_summary = run("ppb", .1044, "--voxel-mm", 2, "--pe-steps", 90, "--effective-echo-spacing",
+                      .00058, "--larmor-mhz", 123.25)
+    assert ppb_summary["output_units"] == "ppb" and ppb_summary["neuroresp_version"] == __version__
     assert pd.read_csv(out / "ppb/field.tsv", sep="\t").field_ppb[0] == pytest.approx(1000/123.25)
 
 
@@ -233,7 +239,7 @@ def test_separate_unequal_excursions_native_gain(tmp_path):
         files.append(tmp_path / f"{run}.txt")
         np.savetxt(files[-1], p)
         refs.append(tmp_path / f"{run}.csv")
-        pd.DataFrame({"time_s": time, "respiration_mm": scale * ref,
+        pd.DataFrame({"time_s": time, "respiration": scale * ref,
                       "respiration_z": ref / ref.std()}).to_csv(refs[-1], index=False)
     for standardize in (False, True):
         out = tmp_path / str(standardize)
@@ -261,12 +267,12 @@ def test_reference_gap_excluded_from_gain_and_fd(tmp_path, gap):
     # A large unrelated motion during the missing reference cannot enter the fit.
     motion[missing, 0] = 250
     clock = np.arange(0, 300, .05)
-    table = pd.DataFrame({"time_s": clock, "respiration_mm": np.sin(2 * np.pi * .25 * clock)})
+    table = pd.DataFrame({"time_s": clock, "respiration": np.sin(2 * np.pi * .25 * clock)})
     supported = (clock <= 100) | (clock >= 150)
     if gap == "absent_rows":
         table = table.loc[supported]
     else:
-        table.loc[~supported, "respiration_mm"] = np.nan
+        table.loc[~supported, "respiration"] = np.nan
     path = tmp_path / "respiration.csv"
     table.to_csv(path, index=False)
     gain = respiratory_gains(motion, path, tr, standardize_reference=False)
@@ -285,7 +291,7 @@ def test_insufficient_contiguous_reference_support(tmp_path, run_motion):
     time = (np.arange(len(motion)) + .5) * tr
     wave[::15] = np.nan
     path = tmp_path / "reference.csv"
-    pd.DataFrame({"time_s": time, "respiration_mm": wave}).to_csv(path, index=False)
+    pd.DataFrame({"time_s": time, "respiration": wave}).to_csv(path, index=False)
     with pytest.raises(ValueError, match="Insufficient contiguous reference coverage"):
         respiratory_gains(motion, path, tr)
 
@@ -299,7 +305,7 @@ def test_short_two_second_omitted_reference_gap_excluded_at_fast_tr(tmp_path):
     motion[:, 0] = 1.0 * breath
     keep = ~((t >= 89.0) & (t <= 91.0))
     ref_path = tmp_path / "respiration.csv"
-    pd.DataFrame({"time_s": t[keep], "respiration_mm": breath[keep]}).to_csv(ref_path, index=False)
+    pd.DataFrame({"time_s": t[keep], "respiration": breath[keep]}).to_csv(ref_path, index=False)
     gains = respiratory_gains(motion, ref_path, tr, standardize_reference=False)
     assert np.isclose(gains[0], 1.0, atol=0.02)
 

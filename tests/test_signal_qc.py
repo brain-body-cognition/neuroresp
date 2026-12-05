@@ -51,7 +51,7 @@ def test_clean_sinusoid(hz, above):
     resp = process_extraction(result)
     core = slice(50, -50)
     expected = 0.7 * np.sin(2 * np.pi * hz * resp.time_s)
-    assert np.corrcoef(expected[core], resp.respiration_mm[core])[0, 1] > 0.995
+    assert np.corrcoef(expected[core], resp.respiration[core])[0, 1] > 0.995
     assert resp.stillness_mask.sum() == resp.motion_spike_mask.sum() == 0
     assert abs(len(resp.peaks_idx) - 240 * hz) < 2
     assert abs(len(resp.troughs_idx) - 240 * hz) < 2
@@ -92,7 +92,7 @@ def test_twenty_second_gap_has_no_phase_or_breaths(missing_rows, frames, status)
         result.shots.loc[dropout, "pe_mm"] = np.nan
     resp = process_extraction(result)
     gap = (resp.time_s >= 20) & (resp.time_s < 40)
-    for series in (resp.raw_pe_mm, resp.respiration_mm, resp.phase_rad, resp.rv_amp, resp.rvt):
+    for series in (resp.raw_pe_mm, resp.respiration, resp.phase_rad, resp.rv_amp, resp.rvt):
         assert np.isnan(series[gap]).all()
     assert not np.any(gap[np.r_[resp.peaks_idx, resp.troughs_idx]])
     assert not np.any(resp.stillness_mask[gap] | resp.motion_spike_mask[gap])
@@ -179,7 +179,7 @@ def test_motion_spikes_leave_breathing_intact():
     assert np.isnan(resp.phase_rad[affected]).all()
     assert not resp.motion_spike_mask[np.r_[resp.peaks_idx, resp.troughs_idx]].any()
     assert np.max(np.abs(resp.rv_amp - baseline.rv_amp)) < 0.05
-    assert np.corrcoef(resp.respiration_mm, baseline.respiration_mm)[0, 1] > 0.995
+    assert np.corrcoef(resp.respiration, baseline.respiration)[0, 1] > 0.995
 
 
 def test_optional_nuisance_regression():
@@ -187,7 +187,7 @@ def test_optional_nuisance_regression():
     resp = process_extraction(result, regress_nuisance=True)
     expected = 0.7 * np.sin(2 * np.pi * 0.287 * resp.time_s)
     assert np.corrcoef(resp.raw_pe_mm, expected)[0, 1] < 0.65
-    assert np.corrcoef(resp.respiration_mm[50:-50], expected[50:-50])[0, 1] > 0.99
+    assert np.corrcoef(resp.respiration[50:-50], expected[50:-50])[0, 1] > 0.99
 
 
 def test_bids_and_csv_roundtrip(tmp_path):
@@ -202,12 +202,17 @@ def test_bids_and_csv_roundtrip(tmp_path):
         bids = pd.read_csv(stream, sep="\t", header=None, names=sidecar["Columns"])
     t = sidecar["StartTime"] + np.arange(len(bids)) / sidecar["SamplingFrequency"]
     np.testing.assert_allclose(t, resp.time_s)
-    np.testing.assert_allclose(bids["respiratory"], resp.respiration_mm)
+    np.testing.assert_allclose(bids["respiratory"], resp.respiration)
     np.testing.assert_allclose(bids["phase_rad"], resp.phase_rad, equal_nan=True)
     np.testing.assert_array_equal(bids["observed_mask"], np.isfinite(resp.raw_pe_mm))
     assert not bids.loc[bids["observed_mask"] == 0, "phase_rad"].notna().any()
     assert sidecar["PhaseEncodingDirection"] == "j-"
     assert "independent polarity reference" in sidecar["PolarityConvention"]
+    from neuroresp import __version__
+    summary = json.loads(paths["summary_json"].read_text())
+    meta = json.loads(paths["metadata_json"].read_text())
+    assert summary["neuroresp_version"] == __version__
+    assert summary["units"] == meta["units"] == "mm"
     for key in ("whole_volume_csv", "slice_stacks_csv", "metadata_json"):
         assert paths[key].is_file()
     loaded = load_resp_csv(paths["respiration_csv"])

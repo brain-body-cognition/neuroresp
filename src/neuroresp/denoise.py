@@ -200,7 +200,7 @@ def build_design(
     if not slow and retro_order == 0:
         raise ValueError("Select at least one fast harmonic or slow predictor")
     t = np.asarray(resp.time_s, dtype=float)
-    x = np.asarray(resp.respiration_mm, dtype=float)
+    x = np.asarray(resp.respiration, dtype=float)
     still = np.asarray(resp.stillness_mask, dtype=bool)
     fs = float(resp.sampling_rate_hz)
     if (t.ndim != 1 or t.size < 2 or not np.isfinite(t).all()

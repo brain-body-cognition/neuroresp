@@ -47,7 +47,8 @@ def test_airflow_roundtrip_from_phrenic(channel, kwargs, noise, tolerance):
 
 def test_belt_states_clipping_and_ac_decay_from_phrenic():
     s = simulate_respiration(hold_intervals_s=((60, 8),), hold_phase="peak", noise_level=0)
-    dc_resp, _, _, dc_masks = clean_belt(s["rip_volume"], s["fs"], dc_coupled=True, states=True, loose_min_s=0)
+    dc_resp, _, _, dc_masks = clean_belt(s["rip_volume"], s["fs"], dc_coupled=True, states=True,
+                                         loose_min_s=0, polarity_known="true")
     assert dc_masks["observed"].all()
     held = s["truth"].query("start_s < 60 < end_s").iloc[0]
     states = dc_resp.belt_states.cycles
@@ -102,7 +103,7 @@ def test_phrenic_cli_outputs_plug_into_neuroresp_cli(tmp_path):
     belt_out = tmp_path / "belt"
     assert main(["belt", str(demo / "sub-sim_task-rest_desc-ripdual_physio.tsv.gz"),
                  "--column", "chest", "--second-column", "abdomen",
-                 "--dc-coupled", "--states", "--loose-min-s", "0",
+                 "--dc-coupled", "--states", "--polarity-known", "true", "--loose-min-s", "0",
                  "--out", str(belt_out), "--no-plot"]) == 0
     states = pd.read_csv(belt_out / "belt_states.tsv", sep="\t")
     assert states.peak_dwell_s.max() == pytest.approx(5.0, abs=0.7)

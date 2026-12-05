@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from scipy import signal
 
+from . import __version__
 from .breaths import COLUMNS, summarize_respiration
 
 
@@ -465,25 +466,25 @@ def cli_run(argv=None):
     if b_csv and b_csv.is_file() and m_csv and m_csv.is_file():
         bt = pd.read_csv(b_csv)
         mt = pd.read_csv(m_csv)
-        if {"time_s", "respiration_mm"}.issubset(bt) and {"time_s", "respiration_mm"}.issubset(mt):
+        if {"time_s", "respiration"}.issubset(bt) and {"time_s", "respiration"}.issubset(mt):
             bad_w = np.zeros(len(bt), dtype=bool)
             for flag_col in ("rail_clipped", "loose_belt"):
                 if flag_col in bt:
                     bad_w |= bt[flag_col].to_numpy(bool)
             if "observed_mask" in bt:
                 bad_w |= ~bt["observed_mask"].to_numpy(bool)
-            aux_dict = {"mri": (mt["time_s"].to_numpy(float), mt["respiration_mm"].to_numpy(float))}
+            aux_dict = {"mri": (mt["time_s"].to_numpy(float), mt["respiration"].to_numpy(float))}
             if e_csv and e_csv.is_file():
                 et = pd.read_csv(e_csv)
-                if {"time_s", "respiration_mm"}.issubset(et):
-                    aux_dict["ecg"] = (et["time_s"].to_numpy(float), et["respiration_mm"].to_numpy(float))
+                if {"time_s", "respiration"}.issubset(et):
+                    aux_dict["ecg"] = (et["time_s"].to_numpy(float), et["respiration"].to_numpy(float))
             try:
                 wf = fuse_waveforms(
-                    bt["time_s"].to_numpy(float), bt["respiration_mm"].to_numpy(float), bad_w, aux_dict,
+                    bt["time_s"].to_numpy(float), bt["respiration"].to_numpy(float), bad_w, aux_dict,
                 )
                 pd.DataFrame({
                     "time_s": wf["time_s"],
-                    "respiration_mm": wf["fused"],
+                    "respiration": wf["fused"],
                     "respiration_sd": wf["fused_sd"],
                     "p05": wf["fused_p05"],
                     "p95": wf["fused_p95"],
@@ -498,6 +499,15 @@ def cli_run(argv=None):
             except ValueError:
                 pass
 
+    if "waveform_rescue" in summary or (summary["belt_share"] > 0 and summary["mri_share"] == 0):
+        belt_meta = args.belt / "metadata.json" if args.belt.is_dir() else None
+        units = json.loads(belt_meta.read_text()).get("units", "a.u.") if belt_meta and belt_meta.is_file() else "a.u."
+    elif summary["mri_share"] > 0 and summary["belt_share"] == 0:
+        units = "mm"
+    else:
+        units = "a.u."
+    summary["units"] = units
+    summary["neuroresp_version"] = __version__
     fused.to_csv(args.out / "fused_breaths.tsv", sep="\t", index=False, na_rep="n/a")
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
     if not args.no_plot:
@@ -507,11 +517,11 @@ def cli_run(argv=None):
         if b_csv and b_csv.is_file() and m_csv and m_csv.is_file():
             bt = pd.read_csv(b_csv)
             mt = pd.read_csv(m_csv)
-            if {"time_s", "respiration_mm"}.issubset(bt) and {"time_s", "respiration_mm"}.issubset(mt):
+            if {"time_s", "respiration"}.issubset(bt) and {"time_s", "respiration"}.issubset(mt):
                 clip_m = bt["rail_clipped"].to_numpy(bool) if "rail_clipped" in bt else None
                 try:
                     save_comparison_figure(
-                        mt["time_s"], mt["respiration_mm"], bt["time_s"], bt["respiration_mm"],
+                        mt["time_s"], mt["respiration"], bt["time_s"], bt["respiration"],
                         args.out / "overlay_qc.png", primary_label="MRI", reference_label="Belt",
                         highlight_mask=clip_m, highlight_label="Belt clipping",
                         title="Belt vs MRI respiratory alignment",

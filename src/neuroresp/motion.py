@@ -10,6 +10,7 @@ from scipy.interpolate import CubicSpline
 from scipy.signal import butter, hilbert, sosfiltfilt
 from scipy.stats import rankdata
 
+from . import __version__
 from .breaths import segment_breaths, summarize_respiration
 from .signal import _events_and_rvt, _motion_spikes, _stillness
 from .types import RespSeries
@@ -174,11 +175,11 @@ def _reference_segments(motion, reference, time, tr, band, edge, *, require_nati
         raise ValueError("edge must leave at least five interior volumes and exclude lag boundaries")
     if isinstance(reference, (str, Path)):
         table = pd.read_csv(reference)
-        if "time_s" not in table or not {"respiration_mm", "respiration_z"}.intersection(table):
+        if "time_s" not in table or not {"respiration", "respiration_z"}.intersection(table):
             raise ValueError("Expected a respiration.csv with time_s and a respiratory waveform")
-        if require_native_units and "respiration_mm" not in table:
-            raise ValueError("Per-unit gains require the native waveform in respiration_mm")
-        column = "respiration_mm" if "respiration_mm" in table else "respiration_z"
+        if require_native_units and "respiration" not in table:
+            raise ValueError("Per-unit gains require the native waveform in respiration")
+        column = "respiration" if "respiration" in table else "respiration_z"
         ref = table[column].to_numpy(float)
         clock = table["time_s"].to_numpy(float)
         if len(clock) < 2 or not np.isfinite(clock).all() or np.any(np.diff(clock) <= 0):
@@ -386,7 +387,7 @@ def track_breaths_from_motion(motion, tr_s, *, pe_axis, pe_sign=1, band_hz=(0.10
                               quiet=quiet, spikes=spike_mask, observed=observed)
     summary = summarize_respiration(breaths, waveform=wave, time_s=grid, fs=output_fs,
                                     observed_mask=observed, stillness_mask=quiet, polarity_known="false")
-    summary.update(resp.qc)
+    summary.update(resp.qc, units="mm")
     return resp, breaths, summary
 
 
@@ -514,7 +515,8 @@ def cli_run(argv=None):
             motion, args.tr, pe_axis=args.pe_axis, pe_sign=args.pe_sign,
             band_hz=args.band_hz, output_fs=args.output_fs)
         summary.update(tr_s=args.tr, pe_axis=args.pe_axis, pe_sign=args.pe_sign,
-                       sampling_rate_hz=resp.sampling_rate_hz, start_time_s=float(resp.time_s[0]))
+                       sampling_rate_hz=resp.sampling_rate_hz, start_time_s=float(resp.time_s[0]),
+                       units="mm")
         out.mkdir(exist_ok=True, parents=True)
         respiration_table(resp).to_csv(out / "respiration.csv", index=False)
         breaths.to_csv(out / "breaths.tsv", sep="\t", index=False, na_rep="n/a")
@@ -565,8 +567,10 @@ def cli_run(argv=None):
         pd.DataFrame(dict(displacement_mm=args.displacement_mm, field_ppb=fields)).to_csv(
             out / "field.tsv", sep="\t", index=False)
     if motion_metadata is not None:
+        meta_out = dict(motion_metadata, units="mm") if args.command == "track" else motion_metadata
         summary["motion_input"] = motion_metadata
-        (out / "metadata.json").write_text(json.dumps(motion_metadata, indent=2, allow_nan=False) + "\n")
+        (out / "metadata.json").write_text(json.dumps(meta_out, indent=2, allow_nan=False) + "\n")
+    summary["neuroresp_version"] = __version__
     (out / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
     return 0
 

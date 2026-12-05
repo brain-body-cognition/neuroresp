@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import __version__
 from .breaths import segment_breaths, summarize_respiration
 from .types import ExtractionResult, RespSeries
 
@@ -33,7 +34,7 @@ def check_output_collisions(inputs, outputs):
 
 def respiration_table(resp: RespSeries) -> pd.DataFrame:
     """Common sample and event columns for MRI and hardware-belt trackers."""
-    fields = ("time_s", "raw_pe_mm", "respiration_mm", "respiration_z", "phase_rad",
+    fields = ("time_s", "raw_pe_mm", "respiration", "respiration_z", "phase_rad",
               "stillness_mask", "motion_spike_mask", "rv_amp", "rvt")
     table = pd.DataFrame({name: getattr(resp, name) for name in fields})
     table["observed_mask"] = np.isfinite(resp.raw_pe_mm)
@@ -64,13 +65,15 @@ def write_extraction_outputs(
     out.mkdir(parents=True, exist_ok=True)
     table = respiration_table(resp)
     table.to_csv(paths["respiration_csv"], index=False)
-    breaths = segment_breaths(resp.respiration_mm, resp.time_s, resp.sampling_rate_hz,
+    breaths = segment_breaths(resp.respiration, resp.time_s, resp.sampling_rate_hz,
                             source="mri", polarity_known="false", quiet=resp.stillness_mask,
                             spikes=resp.motion_spike_mask, observed=table["observed_mask"],
                             turning_points=(resp.peaks_idx, resp.troughs_idx))
     breaths.to_csv(paths["breaths_tsv"], sep="\t", index=False, na_rep="n/a")
     summary = summarize_respiration(breaths, time_s=resp.time_s, fs=resp.sampling_rate_hz,
                                     observed_mask=table["observed_mask"], stillness_mask=resp.stillness_mask)
+    summary["units"] = "mm"
+    summary["neuroresp_version"] = __version__
     paths["summary_json"].write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
     result.shots.to_csv(paths["slice_stacks_csv"], index=False)
     if result.whole_volume is not None:
@@ -79,7 +82,7 @@ def write_extraction_outputs(
 
     # BIDS physio tables are headerless. The sidecar describes column ordering.
     physio = table.drop(columns=["time_s", "respiration_z", "peak", "trough"]).rename(
-        columns={"respiration_mm": "respiratory"}
+        columns={"respiration": "respiratory"}
     )
     for mask in ("stillness_mask", "motion_spike_mask", "observed_mask"):
         physio[mask] = physio[mask].astype(int)
@@ -110,6 +113,7 @@ def write_extraction_outputs(
         "reference_strategy": result.reference_strategy,
         "extraction_metadata": result.metadata,
         "sampling_rate_hz": resp.sampling_rate_hz,
+        "units": "mm",
         "qc": resp.qc,
     }
     for key, data in (("physio_json", sidecar), ("metadata_json", metadata)):
@@ -141,7 +145,7 @@ def load_resp_csv(path) -> RespSeries:
         time_s=time,
         sampling_rate_hz=metadata.get("sampling_rate_hz", 1 / np.median(dt)),
         raw_pe_mm=table["raw_pe_mm"].to_numpy(),
-        respiration_mm=table["respiration_mm"].to_numpy(),
+        respiration=table["respiration"].to_numpy(),
         respiration_z=table["respiration_z"].to_numpy(),
         phase_rad=table["phase_rad"].to_numpy(),
         stillness_mask=masks["stillness_mask"],

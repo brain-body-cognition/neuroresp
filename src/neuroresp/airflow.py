@@ -16,6 +16,7 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.optimize import brentq
 from scipy.signal import butter, sosfiltfilt
 
+from . import __version__
 from .belt import _physio_metadata, detect_loose_belt, load_bids_physio
 from .breaths import summarize_respiration
 from .io import check_output_collisions, respiration_table
@@ -253,7 +254,8 @@ def _summary(breaths, areas, calibrated, clip_fraction, observed_exposure_s, obs
     censored = bool(clip_fraction > 0 or common["sigh_rate_censored"])
     accepted_exposure_s = float(breaths.duration_s.sum())
     summary.update(calibrated=bool(calibrated), depth_valid=valid, clip_fraction=clip_fraction,
-                   accepted_cycle_exposure_s=accepted_exposure_s, observed_exposure_s=observed_exposure_s,
+                   units="L" if calibrated else "a.u.", accepted_cycle_exposure_s=accepted_exposure_s,
+                   observed_exposure_s=observed_exposure_s,
                    vt_median_l=None, ve_l_min=None, ve_complete_cycles_l_min=None, ve_observed_l_min=None,
                    ve_observed_flow_l_min=None,
                    vt_ti_median_l_s=None, sigh_rate_per_min=None, sigh_rate_censored=censored)
@@ -311,7 +313,7 @@ def analyse_airflow(raw, fs, *, start_time=0.0, sensor="flow", calibrated=False,
     if calibrated:
         units = "L/s"
     elif units is None:
-        units = "relative flow" if sensor == "nasal_pressure" else "arbitrary units"
+        units = "relative flow" if sensor == "nasal_pressure" else "a.u."
     finite = np.isfinite(raw)
     rail = np.zeros(len(raw), bool)
     if lower_rail is not None:
@@ -513,11 +515,11 @@ def cli_run(argv=None):
         names.append("qc.png")
     check_output_collisions((path, args.sidecar), (out / name for name in names))
     raw, fs, start, meta = _load_airway(path, args.sidecar, args.column, args.fs)
-    default_units = "L/s" if args.calibrated and args.sensor == "flow" else "arbitrary units"
+    default_units = "L/s" if args.calibrated and args.sensor == "flow" else "a.u."
     raw_units = meta.get(meta["SelectedColumn"], {}).get("Units", default_units)
     units = raw_units
     if args.sensor == "nasal_pressure":
-        units = "relative flow" if raw_units == "arbitrary units" else f"sqrt({raw_units})"
+        units = "relative flow" if raw_units == "a.u." else f"sqrt({raw_units})"
     lower, upper = args.lower_rail, args.upper_rail
     factor = 1.0
     declared_units = meta.get(meta["SelectedColumn"], {}).get("Units")
@@ -543,20 +545,22 @@ def cli_run(argv=None):
     result["breaths"].to_csv(out / "breaths.tsv", sep="\t", index=False, na_rep="n/a")
     physio = table[["raw_pe_mm", "phase_rad", "rv_amp", "rvt"]].rename(columns={"raw_pe_mm": "raw_sensor"})
     physio.insert(1, "respiratory", result["flow"])
-    units = result["units"]
-    volume_units = "L" if args.calibrated else f"({units}) s"
+    flow_units = result["units"]
+    volume_units = "L" if args.calibrated else "a.u."
     for name, mask in result["masks"].items():
         physio[name] = mask.astype(int)
     physio.to_csv(out / (stem + ".tsv.gz"), sep="\t", index=False, header=False, na_rep="n/a")
     side = dict(SamplingFrequency=resp.sampling_rate_hz, StartTime=start, Columns=list(physio.columns),
-                respiratory={"Units": units}, raw_sensor={"Units": raw_units}, phase_rad={"Units": "rad"},
-                rv_amp={"Units": volume_units}, rvt={"Units": units, "Description": "Inspiratory area / cycle duration"})
+                respiratory={"Units": flow_units}, raw_sensor={"Units": raw_units}, phase_rad={"Units": "rad"},
+                rv_amp={"Units": volume_units}, rvt={"Units": flow_units, "Description": "Inspiratory area / cycle duration"})
+    summary = dict(result["summary"], units=volume_units, neuroresp_version=__version__)
     metadata = dict(source="airflow", sensor=args.sensor, input_units=declared_units, selected_column=meta["SelectedColumn"],
                     input_sampling_rate_hz=fs, sampling_rate_hz=resp.sampling_rate_hz, start_time_s=start,
                     inspiration_positive=not args.inspiration_negative, calibrated=args.calibrated,
                     lower_rail=args.lower_rail, upper_rail=args.upper_rail, pause_rel_thresh=0.10,
-                    baseline=result["baseline"], drift_window_s=60.0, units=units, volume_proxy_units=volume_units, qc=result["qc"])
-    for name, obj in (("summary.json", result["summary"]), ("metadata.json", metadata), (stem + ".json", side)):
+                    baseline=result["baseline"], drift_window_s=60.0, units=volume_units,
+                    flow_units=flow_units, volume_proxy_units=volume_units, qc=result["qc"])
+    for name, obj in (("summary.json", summary), ("metadata.json", metadata), (stem + ".json", side)):
         (out / name).write_text(json.dumps(obj, allow_nan=False, indent=2) + "\n")
     if not args.no_plot:
         from .report import save_airflow_qc_figure

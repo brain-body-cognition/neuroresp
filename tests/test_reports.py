@@ -41,7 +41,7 @@ def recordings():
     wave = np.cos(phase)
     wave[(t > 24) & (t < 36)] = np.nan
     rr = 0.9 + 0.04*wave
-    ecg = dict(wave=wave, phase=phase, env=np.abs(wave), valid=np.isfinite(wave),
+    ecg = dict(wave=wave, phase=phase, env=np.abs(wave), valid=np.isfinite(wave), observed=np.isfinite(wave),
                hr_bpm=60/rr, rr=rr, rate_bpm=t*0+15, f_resp=.25, rate_morph_bpm=15,
                rate_rsa_bpm=14.5, frac_good_beats=.94, coverage_frac=.85,
                polarity_confidence=.68, polarity_ambiguous=False)

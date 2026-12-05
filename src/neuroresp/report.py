@@ -132,9 +132,9 @@ def save_qc_figure(resp: RespSeries, result: ExtractionResult, output_path: Path
     spectrum.legend(frameon=False, fontsize=8)
     t = resp.time_s
     trace.plot(t, resp.raw_pe_mm, color="#a2acb6", lw=0.8, label="Centred PE")
-    trace.plot(t, resp.respiration_mm, color=teal, lw=1.2, label="Filtered")
+    trace.plot(t, resp.respiration, color=teal, lw=1.2, label="Filtered")
     p = resp.peaks_idx
-    trace.scatter(t[p], resp.respiration_mm[p], s=10, c=teal, label="Peaks")
+    trace.scatter(t[p], resp.respiration[p], s=10, c=teal, label="Peaks")
     half = 0.5 / resp.sampling_rate_hz
     for mask, label, color in ((resp.stillness_mask, "Stillness", "#7797ad"),
                                (resp.motion_spike_mask, "Spike", orange)):
@@ -149,13 +149,13 @@ def save_qc_figure(resp: RespSeries, result: ExtractionResult, output_path: Path
                        label="Unobserved" if i == 0 and ax is trace else None)
     z0, z1, zoomed = _zoom_window(t, observed, priority_mask=resp.stillness_mask | resp.motion_spike_mask)
     in_win = (t >= z0) & (t <= z1)
-    amplitudes = np.abs(resp.respiration_mm[in_win & np.isfinite(resp.respiration_mm)])
+    amplitudes = np.abs(resp.respiration[in_win & np.isfinite(resp.respiration)])
     breath_scale = np.percentile(amplitudes, 99) if amplitudes.size else 0
     raw_in_win = resp.raw_pe_mm[in_win & observed]
     if breath_scale > 0 and raw_in_win.size and np.max(np.abs(raw_in_win)) > 5 * breath_scale:
         trace.set_yscale("symlog", linthresh=1.2 * breath_scale)
     trace.set(xlabel="Scan time (s)", ylabel="Displacement (mm)")
-    _apply_zoom(trace, slow, t, (resp.raw_pe_mm, resp.respiration_mm), z0, z1, zoomed, legend_headroom=0.25)
+    _apply_zoom(trace, slow, t, (resp.raw_pe_mm, resp.respiration), z0, z1, zoomed, legend_headroom=0.25)
     trace.legend(loc="upper left", frameon=False, ncol=3, fontsize=8)
     slow.plot(t, resp.rv_amp, color=teal, lw=1.3, label="RV")
     slow.set(xlim=(t[0], t[-1]), xlabel="Scan time (s)", ylabel="Rolling SD (mm)")
@@ -213,10 +213,10 @@ def save_belt_qc_figure(resp, summary, masks, output_path, *, belt_states=None):
     baseline = np.median(raw[np.isfinite(raw)]) if np.isfinite(raw).any() else 0.0
     trace.plot(t, raw - baseline, color="#a2acb6", lw=0.8, label="Raw belt (centred)")
     if belt_states is None:
-        trace.plot(t, resp.respiration_mm, color=teal, lw=1.2, label="Filtered")
+        trace.plot(t, resp.respiration, color=teal, lw=1.2, label="Filtered")
         p = resp.peaks_idx
-        trace.scatter(t[p], resp.respiration_mm[p], color=teal, s=10, label="Peaks")
-        zoom_series = (raw - baseline, resp.respiration_mm)
+        trace.scatter(t[p], resp.respiration[p], color=teal, s=10, label="Peaks")
+        zoom_series = (raw - baseline, resp.respiration)
     else:
         contour = belt_states.cleaned - baseline
         trace.plot(belt_states.time_s, contour, color=teal, lw=1.2, label="Chest-wall contour")

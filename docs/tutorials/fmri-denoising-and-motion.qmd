@@ -106,8 +106,8 @@ co2_bp = sosfiltfilt(butter(4, (0.10, 0.50), btype="bandpass", fs=20.0, output="
 best_r, best_lag = 0.0, 0.0
 for lag in np.arange(0.0, 12.01, 0.1):
     c_i = np.interp(resp_e1.time_s + lag, t_co2, co2_bp)
-    v = np.isfinite(resp_e1.respiration_mm) & (resp_e1.time_s + lag <= t_co2[-1]) & (resp_e1.time_s >= 10)
-    r_val = float(np.corrcoef(resp_e1.respiration_mm[v], c_i[v])[0, 1])
+    v = np.isfinite(resp_e1.respiration) & (resp_e1.time_s + lag <= t_co2[-1]) & (resp_e1.time_s >= 10)
+    r_val = float(np.corrcoef(resp_e1.respiration[v], c_i[v])[0, 1])
     if abs(r_val) > abs(best_r):
         best_r, best_lag = r_val, lag
 
@@ -128,7 +128,7 @@ co2_aligned = np.interp(resp_e1.time_s[m_e1] + best_lag, t_co2, co2_bp)
 
 fig, ax = plt.subplots(figsize=(10.5, 3.4), constrained_layout=True)
 ax.plot(resp_e1.time_s[m_e1], zscore(co2_aligned), color=TEAL, lw=1.4, label=f"Nasal CO2 (lag-aligned {best_lag:.1f} s)")
-ax.plot(resp_e1.time_s[m_e1], zscore(sign * resp_e1.respiration_mm[m_e1]), color=ORANGE, lw=1.4, label=f"Echo-1 slice stack (9 Hz, |r| = {abs(best_r):.2f})")
+ax.plot(resp_e1.time_s[m_e1], zscore(sign * resp_e1.respiration[m_e1]), color=ORANGE, lw=1.4, label=f"Echo-1 slice stack (9 Hz, |r| = {abs(best_r):.2f})")
 ax.plot(wv_t[m_wv], zscore(sign * wv_pe[m_wv]), "--", color="#94a3b8", lw=1.1, label=f"Whole-volume Echo 1 (0.5 Hz, |r| = {r_wv:.2f})")
 ax.set(xlim=(t0, t1), ylim=(-3.0, 3.6), xlabel="Scan time (s)", ylabel="z-score",
        title="ds004662 sub-01: 9 Hz Echo-1 slice stacking vs. direct nasal CO2")

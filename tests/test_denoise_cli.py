@@ -209,7 +209,7 @@ def test_cli_help_and_denoise(resp, tmp_path):
     for args in [(), ("extract",), ("denoise",), ("meg",)]:
         assert "usage: neuroresp" in cli(*args, "--help").stdout
     tracker = tmp_path / "respiration.csv"
-    fields = ("time_s", "respiration_mm", "respiration_z", "phase_rad", "raw_pe_mm",
+    fields = ("time_s", "respiration", "respiration_z", "phase_rad", "raw_pe_mm",
               "stillness_mask", "motion_spike_mask", "rv_amp", "rvt")
     pd.DataFrame({field: getattr(resp, field) for field in fields}).assign(
         peak=False, trough=False
@@ -323,13 +323,13 @@ def test_basis_uses_unit_norm_columns():
 
 
 def test_midpoint_cli_discards_blank_initial_volume(resp, tmp_path):
-    fields = ("time_s", "raw_pe_mm", "respiration_mm", "respiration_z", "phase_rad",
+    fields = ("time_s", "raw_pe_mm", "respiration", "respiration_z", "phase_rad",
               "rv_amp", "rvt", "stillness_mask", "motion_spike_mask")
     table = pd.DataFrame({k: getattr(resp, k) for k in fields}).assign(peak=False, trough=False)
     # TR = 2 s. Retain 47 volumes with midpoints at 3, 5, ..., 95 s.
     covered = table.time_s.between(2, 95)
     tracker = tmp_path / "respiration.csv"
-    table.loc[~covered, ["raw_pe_mm", "respiration_mm", "respiration_z", "phase_rad", "rv_amp", "rvt"]] = np.nan
+    table.loc[~covered, ["raw_pe_mm", "respiration", "respiration_z", "phase_rad", "rv_amp", "rvt"]] = np.nan
     table.to_csv(tracker, index=False)
     args = ["denoise", tracker, "--tr", 2, "--n-volumes", 47, "--slow", "none"]
     output = tmp_path / "padded.tsv"
@@ -387,7 +387,7 @@ def test_build_design_handles_interior_dropout_from_belt_or_extract():
         time_s=t,
         sampling_rate_hz=fs,
         raw_pe_mm=raw,
-        respiration_mm=raw.copy(),
+        respiration=raw.copy(),
         respiration_z=raw.copy(),
         phase_rad=np.where(gap, np.nan, 0.0),
         stillness_mask=np.zeros_like(t, dtype=bool),
@@ -477,7 +477,7 @@ def test_volume_offset_validation_and_precedence(resp):
 
 def test_slow_imputation_records_gap_and_rrf_influence(resp, tmp_path):
     gap = (resp.time_s >= 24) & (resp.time_s < 40)
-    resp.respiration_mm = np.where(gap, np.nan, resp.respiration_mm)
+    resp.respiration = np.where(gap, np.nan, resp.respiration)
     resp.rv_amp = np.where(gap, np.nan, resp.rv_amp)
     resp.rvt = np.where(gap, np.nan, resp.rvt)
     with pytest.warns(UserWarning, match="longer than 10 seconds"):

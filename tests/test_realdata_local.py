@@ -86,7 +86,7 @@ def test_reading_brain_recovers_above_volume_nyquist(reading_resp):
     time = resp.time_s
     interior = (time >= 10) & (time < acq.n_frames * acq.tr_s - 10)
     belt_at_shots = np.interp(time[interior], belt_time, belt)
-    wave = resp.respiration_mm[interior]
+    wave = resp.respiration[interior]
     assert np.corrcoef(wave, belt_at_shots)[0, 1] > 0.4
 
     def peak_bpm(x, fs):

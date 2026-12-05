@@ -177,6 +177,7 @@ def ecg_reference(r, offset):
     return {
         "phase": r["phase"] + offset,
         "valid": r["valid"].copy(),
+        "observed": r["observed"].copy(),
         "wave": r["env"] * np.cos(r["phase"] + offset),
         "env": r["env"],
         "rate_bpm": r["rate_bpm"],

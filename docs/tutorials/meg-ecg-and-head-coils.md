@@ -158,7 +158,7 @@ resp_b69, _, sum_b69, _ = clean_belt(belt_69, fs=1000.0)
 
 def wave_corr(res_ecg, resp_belt):
     t4 = np.arange(len(res_ecg["wave"])) / 4.0
-    b4 = np.interp(t4, resp_belt.time_s, resp_belt.respiration_mm)
+    b4 = np.interp(t4, resp_belt.time_s, resp_belt.respiration)
     v = res_ecg["valid"] & np.isfinite(res_ecg["wave"]) & np.isfinite(b4)
     return float(np.corrcoef(res_ecg["wave"][v], b4[v])[0, 1]), t4, b4
 

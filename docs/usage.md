@@ -116,7 +116,7 @@ median_vt = result["summary"]["vt_median_l"]
 
 ### Hardware belts
 
-`neuroresp belt` cleans a BIDS belt recording over a 0.05–1.00 Hz timing band (covering slow breathers down to 3 breaths/min while preserving breath harmonics without filter ringing), flags rail saturation and loose straps, and writes `respiration.csv`, `breaths.tsv`, and `summary.json`. Pass `--polarity-known false` when inhalation direction is uncertain. Because chest-wall belt hysteresis shifts turnarounds relative to true airway zero-flow, belt rise fraction and I:E are withheld by default; pass `compute_shape=True` to `clean_belt` in Python if you explicitly want chest-wall rise/fall asymmetry.
+`neuroresp belt` cleans a BIDS belt recording over a 0.05–1.00 Hz timing band (covering slow breathers down to 3 breaths/min while preserving breath harmonics without filter ringing), flags rail saturation and loose straps, and writes `respiration.csv`, `breaths.tsv`, and `summary.json`. Strap orientation defaults to `--polarity-known unknown`; pass `--polarity-known true` when an increasing signal is verified to represent expansion. Because chest-wall belt hysteresis shifts turnarounds relative to true airway zero-flow, belt rise fraction and I:E are withheld by default; pass `compute_shape=True` and `polarity_known="true"` to `clean_belt` in Python if you explicitly want chest-wall rise/fall asymmetry.
 
 ```sh
 neuroresp belt sub-01_task-rest_physio.tsv.gz --out derivatives/neuroresp/sub-01/belt
@@ -126,7 +126,7 @@ For calibrated DC-coupled bands with known expansion polarity, `--states` adds f
 
 ```sh
 neuroresp belt rip.csv --fs 100 --column chest --second-column abdomen \
-  --states --dc-coupled --out rip-states
+  --states --dc-coupled --polarity-known true --out rip-states
 ```
 
 Pass `--dc-coupled` so clipping checks use only explicit `--lower-rail` and `--upper-rail` limits (applied to the centred sum for dual bands) rather than flagging genuine top-of-breath holds at empirical extrema. Because loose-strap detection defaults to 4 seconds of low excursion, raise `--loose-min-s` above your expected hold length in breath-hold studies, or pass `0` to disable loose-strap masking. The state estimator has a 0.3 s minimum flat-run duration and roughly 0.2–0.3 s boundary erosion, even on the 10 Hz state grid; true half-second dwells may be missed. See [Chest-wall movement versus airway timing](comparisons.md#chest-wall-movement-versus-airway-timing) for when belt dwell supports within-person comparisons versus when direct airflow is required. Clipped belt cycles may still contribute timing, but their depths are excluded from summaries and the run’s sigh rate is censored.
@@ -134,7 +134,7 @@ Pass `--dc-coupled` so clipping checks use only explicit `--lower-rail` and `--u
 ```python
 from neuroresp import clean_belt, segment_belt_states
 
-resp, breaths, summary, masks = clean_belt(chest, fs=100, dc_coupled=True, states=True)
+resp, breaths, summary, masks = clean_belt(chest, fs=100, dc_coupled=True, states=True, polarity_known="true")
 cycles = resp.belt_states.cycles
 # Or segment an already quality-masked belt directly.
 states = segment_belt_states(chest, fs=100, observed=observed)

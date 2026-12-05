@@ -65,7 +65,7 @@ class RespSeries:
     time_s: np.ndarray
     sampling_rate_hz: float
     raw_pe_mm: np.ndarray
-    respiration_mm: np.ndarray
+    respiration: np.ndarray
     respiration_z: np.ndarray
     phase_rad: np.ndarray
     stillness_mask: np.ndarray

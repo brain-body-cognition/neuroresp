@@ -27,6 +27,8 @@ sub-01/rest/
 | `respiration.csv` | Uniform-grid waveform, Glover phase, `rv_amp`, `rvt`, and quality masks. Pass this file directly to `neuroresp denoise`. |
 | `*_physio.tsv.gz` + `.json` | Headerless BIDS-style physiology stream and sidecar with sampling rate, start time, columns, units, and polarity convention. |
 
+Every standalone CLI command records `neuroresp_version` and waveform `units` in `summary.json` (`mm` for MRI and motion tracking, `L` for calibrated airflow volume proxies, native sidecar units when supplied for belts, and `a.u.` otherwise), with matching `units` in `metadata.json` when written.
+
 Every gap, loose-strap interval, or sensor switch starts a new `segment`. Lagged variability metrics (`duration_rmssd_s`, `innov_sd_ar1_s`, `amp_lsd`) and spectral shares are always computed inside uninterrupted segments from a single sensor.
 
 ---
@@ -54,7 +56,7 @@ In addition to the five shared files, `extract` saves per-shot registration esti
 | :--- | :--- | :--- |
 | `time_s` | s | Timestamp from volume 0 onset |
 | `raw_pe_mm` | mm | Centred PE displacement across observed spans, `NaN` in gaps |
-| `respiration_mm` | mm | Filtered 0.10–0.50 Hz displacement, set to 0 during stillness |
+| `respiration` | mm | Filtered 0.10–0.50 Hz displacement, set to 0 during stillness (native units in `summary.json` / `metadata.json` for other sensors) |
 | `respiration_z` | z | Standardised waveform over active observed samples |
 | `phase_rad` | rad | Glover signed rank phase in `[-pi, pi]`, `NaN` in gaps, stillness, and spikes |
 | `stillness_mask` | 0 / 1 | Sustained low excursion lasting 3 s or longer |
@@ -74,7 +76,7 @@ The JSON sidecar records three groups of provenance metadata:
 
 ### Hardware belts and chest-wall states (`neuroresp belt`)
 
-Separates rail saturation from loose-strap dropouts. By default, saturation detects explicit ADC rails or flat runs of at least 80 ms at empirical extrema. Passing `--dc-coupled` restricts clipping checks to explicit rails so genuine breath holds stay intact. Any rail clipping censors `sigh_rate_per_min`, and dual-band runs (`--second-column`) flag negative channel correlations below `-0.2`.
+Separates rail saturation from loose-strap dropouts and defaults to `polarity_known: unknown` unless the caller supplies `--polarity-known true` or `false`. By default, saturation detects explicit ADC rails or flat runs of at least 80 ms at empirical extrema. Passing `--dc-coupled` restricts clipping checks to explicit rails so genuine breath holds stay intact. Any rail clipping censors `sigh_rate_per_min`, and dual-band runs (`--second-column`) flag negative channel correlations below `-0.2`.
 
 Passing `--states` adds a `belt_states` summary block and two 10 Hz chest-wall tables using state codes `1` (expansion), `-1` (recoil), `2` (flat after expansion), `0` (flat after recoil), and `999` (uncertain):
 
@@ -106,11 +108,11 @@ Airflow defines sighs above 1.75 times median VT, compared with twice median exc
 ### Motion logs and belt/MRI fusion (`neuroresp motion`, `neuroresp fuse`)
 
 - **`neuroresp motion`:** `decensor` writes `fd.tsv` (`raw_fd_mm`, `adjusted_fd_mm`, and censor masks) and `qc.png`. `track` writes the five shared tracker and breath files with `polarity_known: false`. `separate` and `ppb` write `components.tsv` and `field.tsv`. `metadata.json` records the detected motion format and units.
-- **`neuroresp fuse`:** Writes `fused_breaths.tsv`, `summary.json`, `qc.png`, and `overlay_qc.png` when source waveforms exist. With source waveforms present, it also writes `fused_respiration.csv` (`time_s`, `respiration_mm`, `respiration_sd`, `p05`, `p95`, `belt_bad`), repairing clipped or dropped belt stretches using MRI B0 and optional `--ecg`. Each cycle records its `source`, and `segment` increments at every sensor switch. Depth summaries set `depth_valid: false` when belt and MRI units mix, and sigh rate is censored whenever belt clipping occurs or clipped belt cycles are dropped. `fused_coverage_frac` reports the temporal union of retained cycles over the scan window alongside separate `belt_coverage_frac` and `mri_coverage_frac`.
+- **`neuroresp fuse`:** Writes `fused_breaths.tsv`, `summary.json`, `qc.png`, and `overlay_qc.png` when source waveforms exist. With source waveforms present, it also writes `fused_respiration.csv` (`time_s`, `respiration`, `respiration_sd`, `p05`, `p95`, `belt_bad`), repairing clipped or dropped belt stretches using MRI B0 and optional `--ecg`. Each cycle records its `source`, and `segment` increments at every sensor switch. Depth summaries set `depth_valid: false` when belt and MRI units mix, and sigh rate is censored whenever belt clipping occurs or clipped belt cycles are dropped. `fused_coverage_frac` reports the temporal union of retained cycles over the scan window alongside separate `belt_coverage_frac` and `mri_coverage_frac`.
 
 ### MEG and EEG (`neuroresp meg`)
 
-Writes the five shared files plus `<prefix>_qc.json`. ECG runs emit `*_desc-ecg_physio.tsv.gz`; head-coil runs for both Elekta `cHPI` and CTF `HLC` emit `*_desc-chpi_physio.tsv.gz`, `chpi_qc.png`, and a 4 Hz CSV keeping anatomical `pitch_deg` and `ap_mm`. Paired runs (`--source both`) place the ECG outputs inside `ecg/` and write `overlay_qc.png`.
+Writes the five shared files plus `<prefix>_qc.json`, keeping `observed_mask` (samples bracketed by observed beats or accepted head poses) distinct from `valid` (observed samples passing envelope and modulation QC). ECG runs emit `*_desc-ecg_physio.tsv.gz`; head-coil runs for both Elekta `cHPI` and CTF `HLC` emit `*_desc-chpi_physio.tsv.gz`, `chpi_qc.png`, and a 4 Hz CSV keeping anatomical `pitch_deg` and `ap_mm`. Paired runs (`--source both`) place the ECG outputs inside `ecg/` and write `overlay_qc.png`.
 
 Standalone head-coil cycles set `polarity_known: false`, changing to `approximate` when an unambiguous simultaneous ECG passes the [head-coil polarity gate](approach.md#breathing-from-continuous-head-position-coils). `<prefix>_qc.json` stores carrier and pose checks for Elekta, or `hardware: ctf_hlc` fiducial-geometry checks for CTF, alongside quiet coverage, fidget fraction, axis rates, and the independent 1/f spectral guard.
 

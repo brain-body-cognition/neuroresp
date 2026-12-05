@@ -25,6 +25,8 @@ import numpy as np
 from scipy import interpolate, signal
 from scipy.fft import next_fast_len
 
+from . import __version__
+
 FS_FEAT = 4.0
 BANDS = {"delta": (1, 4), "theta": (4, 8), "alpha": (8, 13), "beta": (13, 30), "gamma": (30, 45), "hgamma": (65, 100)}
 SLOW_GRID = np.linspace(0.005, 0.15, 146)
@@ -310,7 +312,7 @@ def respiration_from_ecg(ecg: np.ndarray, fs: float, n_out: int | None = None) -
     f_morph = breathing_rate_hz([g["r_amp"], g["qrs_area"]], hr_hz)
     f_rsa = breathing_rate_hz([g["rr"]], hr_hz)
     return dict(wave=wave.astype("float32"), phase=phase.astype("float32"), env=env.astype("float32"),
-                valid=valid, rate_bpm=rate.astype("float32"), hr_bpm=hr4.astype("float32"),
+                valid=valid, observed=observed, rate_bpm=rate.astype("float32"), hr_bpm=hr4.astype("float32"),
                 r_amp=g["r_amp"].astype("float32"), qrs_area=g["qrs_area"].astype("float32"),
                 rr=g["rr"].astype("float32"), r_peak_samples=pk[good], f_resp=f_resp, hr_mean=60 * hr_hz,
                 rate_morph_bpm=60 * f_morph, rate_rsa_bpm=60 * f_rsa, morph_rsa_r=float(np.mean([c_r, c_q])),
@@ -668,6 +670,7 @@ def write_meg_physio_bids(output_dir, resp_dict: dict, prefix=None) -> tuple[Pat
         },
         "env": {"Description": "Hilbert amplitude of the respiration waveform", "Units": "arbitrary"},
         "valid": {"Description": "1 when respiratory modulation passes QC, ECG is observed and the waveform envelope exceeds 25% of its observed median, else 0"},
+        "observed": {"Description": "1 for samples bracketed by observed ECG beats, else 0"},
         "rate_bpm": {"Description": "Cycle-based instantaneous breathing rate", "Units": "breaths/min"},
         "hr_bpm": {"Description": "Heart rate from interpolated beat intervals", "Units": "beats/min"},
     }
@@ -888,24 +891,26 @@ def _write_meg_outputs(out, resp, prefix, no_plot, *, paired=False):
     polarity = "ambiguous" if resp["polarity_ambiguous"] else "approximate"
     if source == "chpi" and resp["polarity_ambiguous"]:
         polarity = "false"
+    observed = np.asarray(resp["observed"], dtype=bool)
     events = detect_turning_points(wave, time, fs, observed=resp["valid"])
     breaths = segment_breaths(wave, time, fs, source=source, observed=resp["valid"],
                               polarity_known=polarity, turning_points=events)
     table = pd.DataFrame({
         "time_s": time, "respiration_z": wave, "phase_rad": resp["phase"],
-        "rate_bpm": resp["rate_bpm"], "valid": resp["valid"],
+        "rate_bpm": resp["rate_bpm"], "valid": resp["valid"], "observed_mask": observed,
     })
     if source == "chpi":
         for col in ("pitch_deg", "ap_mm", "motion_spike_mask"):
             table[col] = resp[col]
-        table["observed_mask"] = resp["observed"]
     for name, ix in zip(("peak", "trough"), events):
         table[name] = False
         table.loc[ix, name] = True
     table.to_csv(out / "respiration.csv", index=False, na_rep="n/a")
-    summary = summarize_respiration(breaths, waveform=wave, fs=fs, time_s=time,
-                                    observed_mask=resp["valid"], polarity_known=polarity)
+    summary = summarize_respiration(breaths, fs=fs, time_s=time,
+                                    observed_mask=observed, polarity_known=polarity)
     summary["source"] = source
+    summary["units"] = "a.u."
+    summary["neuroresp_version"] = __version__
     breaths.to_csv(out / "breaths.tsv", sep="\t", index=False, na_rep="n/a")
     (out / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
     qc = meg_resp_qc(resp)

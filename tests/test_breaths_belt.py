@@ -145,9 +145,12 @@ def test_shape_defaults_to_direct_airflow_with_known_polarity():
     for polarity, shape in (("true", None), ("false", x)):
         neutral = segment_breaths(x, t, fs, source="airflow", polarity_known=polarity, lowpass_waveform=shape)
         assert neutral.rise_fraction.isna().all()
-    _, cycles, stats, _ = clean_belt(x, fs, compute_shape=True)
+    _, cycles, stats, _ = clean_belt(x, fs, compute_shape=True, polarity_known="true")
     assert cycles.rise_fraction.notna().any()
     assert stats["ie_ratio_median"] == pytest.approx(0.3 / 0.7, abs=0.08)
+    _, unknown_cycles, unknown_stats, _ = clean_belt(x, fs, compute_shape=True)
+    assert unknown_cycles.rise_fraction.isna().all()
+    assert unknown_stats["polarity_known"] == "unknown"
 
 
 def test_physio_bids_inheritance_and_plain_text(tmp_path):
@@ -181,9 +184,14 @@ def test_belt_to_denoise_cli_roundtrip(tmp_path):
     assert resp.time_s[0] == -1 and len(resp.peaks_idx) >= 22
     bids = out / "sub-01_task-rest_desc-belt_physio.tsv.gz"
     x, rate, start, meta = load_bids_physio(bids)
-    np.testing.assert_allclose(x, resp.respiration_mm)
+    np.testing.assert_allclose(x, resp.respiration)
     assert (rate, start, meta["respiratory"]["Units"]) == (fs, -1, "V")
-    assert json.loads((out / "summary.json").read_text())["n_breaths"] >= 21
+    from neuroresp import __version__
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["n_breaths"] >= 21
+    assert summary["units"] == "V"
+    assert summary["polarity_known"] == "unknown"
+    assert summary["neuroresp_version"] == __version__
     assert (out / "breaths.tsv").is_file()
     confounds = tmp_path / "confounds.tsv"
     assert main(["denoise", str(out / "respiration.csv"), "--out-confounds", str(confounds),
@@ -206,7 +214,7 @@ def test_sustained_belt_loss_is_unobserved(level, seconds):
     assert not masks["observed"][gap].any()
     assert masks["observed"][brief].all() and masks["rail_clipped"][brief].all()
     assert np.isfinite(resp.phase_rad[brief]).all()
-    for series in (resp.raw_pe_mm, resp.respiration_mm, resp.respiration_z,
+    for series in (resp.raw_pe_mm, resp.respiration, resp.respiration_z,
                    resp.phase_rad, resp.rv_amp, resp.rvt):
         assert np.isnan(series[gap]).all()
     assert not (gap[np.r_[resp.peaks_idx, resp.troughs_idx]]).any()
@@ -237,7 +245,7 @@ def test_belt_exports_only_bandpass_timing_events(tmp_path):
     assert main(["belt", str(path), "--out", str(out), "--fs", str(fs), "--no-plot"]) == 0
     resp = load_resp_csv(out / "respiration.csv")
     cycles = pd.read_csv(out / "breaths.tsv", sep="\t")
-    peaks, troughs = detect_turning_points(resp.respiration_mm, resp.time_s, fs)
+    peaks, troughs = detect_turning_points(resp.respiration, resp.time_s, fs)
     np.testing.assert_array_equal(resp.peaks_idx, peaks)
     np.testing.assert_array_equal(resp.troughs_idx, troughs)
     np.testing.assert_allclose(cycles.start_s, resp.time_s[troughs[:-1]])

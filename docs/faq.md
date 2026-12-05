@@ -8,7 +8,7 @@ Run `neuroresp extract` on the **raw native BIDS BOLD file** (`sub-*_bold.nii.gz
 
 The two flags act at separate stages while keeping all timestamps on the original scan clock. In `neuroresp extract`, `--skip-initial 5` leaves the first five dummy frames out of the temporal median reference image while keeping volume 0 at the start of `respiration.csv`. In `neuroresp denoise`, `--discarded K` states how many leading volumes were physically removed from the target BOLD image or `tedana` mixing matrix. Keep `--discarded 0` when `desc-preproc_bold.nii.gz` retains every frame, and pass `--discarded 8` if eight dummy volumes were dropped before `tedana`. This sets the leading volume count, not the sampling time within each volume. The default volume-timed design reads the target JSON’s `StartTime` when available, falls back to TR/2, and can be overridden with `--volume-offset`.
 
-## Does positive `respiration_mm` correspond to inhalation?
+## Does positive `respiration` correspond to inhalation?
 
 The sign of `pe_mm` depends on `PhaseEncodingDirection` (`AP` versus `PA`, or `LR` versus `RL`) and scanner field orientation. Reversing phase-encoding polarity between paired runs flips the sign of the magnetic field shift. Sine and cosine `RETROICOR` harmonics and `RV` regressors are unaffected by a sign flip. Studies that compare inhalation directly against exhalation in MRI need an external sign reference such as a belt, an opposite-polarity scan pair, nasal CO2, or a task cue. In `neuroresp meg`, vagal respiratory sinus arrhythmia (`-RR`) orients the waveform toward the end of inhalation automatically whenever `polarity_ambiguous` is `false` (see [ECG shape and heart rate](approach.md#ecg-shape-and-heart-rate-in-meg-and-eeg)).
 

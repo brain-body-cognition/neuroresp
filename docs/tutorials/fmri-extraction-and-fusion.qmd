@@ -162,9 +162,9 @@ f_b, p_b = periodogram(raw_belt - np.mean(raw_belt), fs=50.0)
 band_wv = (f_wv >= 0.05) & (f_wv <= 0.25)
 wv_peak_bpm = float(f_wv[band_wv][np.argmax(p_wv[band_wv])] * 60)
 
-belt_on_mri = np.interp(resp_mri.time_s, resp_belt.time_s, resp_belt.respiration_mm)
-valid = np.isfinite(resp_mri.respiration_mm) & np.isfinite(belt_on_mri)
-r_mri_belt = float(np.corrcoef(resp_mri.respiration_mm[valid], belt_on_mri[valid])[0, 1])
+belt_on_mri = np.interp(resp_mri.time_s, resp_belt.time_s, resp_belt.respiration)
+valid = np.isfinite(resp_mri.respiration) & np.isfinite(belt_on_mri)
+r_mri_belt = float(np.corrcoef(resp_mri.respiration[valid], belt_on_mri[valid])[0, 1])
 
 pd.Series({
     "50 Hz belt median rate (bpm)": round(summary_belt["cycle_rate_median_bpm"], 2),
@@ -199,7 +199,7 @@ t0, t1 = 150.0, 190.0
 mb = (t_belt >= t0) & (t_belt <= t1)
 mm = (resp_mri.time_s >= t0) & (resp_mri.time_s <= t1)
 t_fine = np.linspace(t0, t1, 400)
-mri_fine = CubicSpline(resp_mri.time_s, resp_mri.respiration_mm)(t_fine)
+mri_fine = CubicSpline(resp_mri.time_s, resp_mri.respiration)(t_fine)
 ax_left = axes[1]
 ax_right = ax_left.twinx()
 ax_right.spines["top"].set_visible(False)
@@ -208,7 +208,7 @@ ax_left.axhline(4095, color="#94a3b8", lw=0.8, ls=":")
 ax_left.set(xlim=(t0, t1), ylim=(-100, 5100), xlabel="Time (s)", ylabel="Raw belt (ADC counts)",
             title="Raw 12-bit belt clipping at 4095 alongside 2-pass fMRI displacement")
 ax_right.plot(t_fine, mri_fine, color=ORANGE, lw=1.4, label="2-pass fMRI (1 Hz, spline display)")
-ax_right.scatter(resp_mri.time_s[mm], resp_mri.respiration_mm[mm], color=ORANGE, s=14, zorder=3)
+ax_right.scatter(resp_mri.time_s[mm], resp_mri.respiration[mm], color=ORANGE, s=14, zorder=3)
 ax_right.set_ylabel("2-pass fMRI (mm)", color=ORANGE)
 ax_right.tick_params(axis="y", colors=ORANGE)
 h1, l1 = ax_left.get_legend_handles_labels()
@@ -227,7 +227,7 @@ We segment complete breaths from the 2-pass MRI trace (`polarity_known="false"` 
 
 ```{python}
 breaths_mri = segment_breaths(
-    resp_mri.respiration_mm,
+    resp_mri.respiration,
     resp_mri.time_s,
     resp_mri.sampling_rate_hz,
     observed=np.isfinite(resp_mri.raw_pe_mm),
