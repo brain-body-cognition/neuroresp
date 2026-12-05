@@ -167,7 +167,7 @@
     axial.arrowH.style.display = S.scanner === "3T" ? "" : "none";
     axial.arrowV.style.display = S.scanner === "7T" ? "" : "none";
     axial.peLabel.textContent = S.scanner === "3T" ? "phase encoding, left\u2013right" : "";
-    $("axialCap").innerHTML = "Axial view from above (left on left). The solid outline is the image realignment sees; the dashed outline is where the brain really is. " +
+    $("axialCap").innerHTML = "Axial view from above (left on left). The solid outline shows where realignment places the brain; the dashed outline shows its true position. " +
       (S.scanner === "3T" ? "At 3T the shift runs left\u2013right." : "At 7T it runs front\u2013back, on the same axis as nodding.") + " Shifts drawn &times;300.";
   }
 
@@ -263,7 +263,9 @@
     var msg = "", cls = "status";
     if (S.method === "raw") msg = "Raw FD counts the field shift as head motion, so censoring climbs with BMI even when the head is still.";
     else if (S.method === "lowpass") msg = "Low-pass FD is about ten times smaller (HCP median 0.153 \u2192 0.017 mm), so the y-axis and threshold shrink with it. neuroresp keeps the raw comparison at 0.20 mm with --raw-threshold-mm 0.20.";
-    else if (S.method === "field") msg = "Subtracting breathing-locked PE, roll and yaw with a belt reference removes the field while leaving the physical nod and other movement in FD.";
+    else if (S.method === "field") msg = S.scanner === "3T"
+      ? "Subtracting breathing-locked PE, roll and yaw with a belt reference removes the field while leaving the physical nod and other movement in FD."
+      : "Subtracting the breathing-locked AP shift with a belt reference removes the field while leaving other head movement in FD.";
     else msg = "Band-stopping only the PE axis (0.15\u20130.50 Hz) removes the field without a belt and leaves every other axis untouched.";
     if (S.jerk) {
       var j = o.jerkIdx, hit = o.mask[j] || o.mask[Math.min(o.run.n - 1, j + 1)];

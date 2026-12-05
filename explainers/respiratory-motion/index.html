@@ -78,6 +78,9 @@
   .status.ok { color: var(--accent); }
   .note { font-size: 13.5px; color: var(--muted); margin: 6px 0 0; }
   .copy pre { white-space: pre-wrap; word-break: break-word; font: 13px/1.5 var(--mono); background: var(--panel); padding: 12px 14px; margin: 10px 0 6px; border-left: 3px solid var(--brand); }
+  details.model-notes { margin-top: 44px; max-width: 74ch; }
+  details.model-notes summary { font-family: "Newsreader", Georgia, serif; font-weight: 600; font-size: 22px; line-height: 1.25; cursor: pointer; list-style-position: outside; }
+  details.model-notes p { margin: 12px 0 0; font-size: 16px; color: var(--muted); }
   .small { font-size: 13px; color: var(--muted); }
   .licence { font-size: 14px; color: var(--muted); margin-top: 52px; }
   @media (max-width: 980px) {
@@ -98,17 +101,17 @@
 <header>
   <p class="back"><a href="../../">neuroresp documentation</a><span class="sep">&middot;</span><a href="https://github.com/brain-body-cognition/neuroresp">GitHub</a><span class="sep">&middot;</span><a href="https://brain-body-cognition.github.io/phrenic/">phrenic simulator</a></p>
   <h1>Respiratory motion in fMRI</h1>
-  <p class="subtitle">How breathing moves the image as well as the head, and what that does to framewise displacement</p>
+  <p class="subtitle">Why breathing shows up in fMRI motion logs and how to separate it from head movement</p>
 </header>
 
 <div class="prose" style="margin-top:22px">
-<p>Every breath changes the magnetic field across the head. Echo-planar images read that small frequency offset as position, so the whole brain slides along the phase-encoding (PE) axis while the head itself barely moves. Realignment records the slide as motion, and framewise displacement (FD) turns it into censored frames. In the Human Connectome Project (HCP), this field component grew steeply with body mass index (BMI) and accounted for half of all frames flagged by raw FD at 0.20 mm. The four pieces below use numbers calibrated to the HCP 3T and 7T results.</p>
+<p>Every breath changes the magnetic field at the head. Because echo-planar imaging maps magnetic field frequency to position, that small shift slides the whole brain along the phase-encoding (PE) axis even when the head stays still. Realignment records the slide as head motion, and framewise displacement (FD) turns it into censored frames. In the Human Connectome Project (HCP, 3T and 7T), this field shift grew steeply with body mass index (BMI) and drove half of all frames flagged by raw FD at 0.20 mm.</p>
 </div>
 
 <section class="piece" id="polarity">
   <p class="num">1</p>
   <h2>Opposite polarity and the scanner axis</h2>
-  <p class="lede">The field shift follows the phase-encoding direction, so reversing that direction (LR to RL at 3T, AP to PA at 7T) flips the apparent shift while the physical nod of the head stays exactly in step. At 7T the shift moves onto the front–back axis and grows by about 1.4 times in millimetres.</p>
+  <p class="lede">The field shift follows the phase-encoding direction, so reversing that direction (LR to RL at 3T, AP to PA at 7T) flips the apparent image shift while the physical nod of the head keeps the same direction. At 7T, the shift moves onto the front–back axis and grows by roughly 40%.</p>
   <div class="controls">
     <span><span class="lbl">Scanner:</span><button type="button" class="linkbtn" data-scanner="3T">HCP 3T (LR/RL, TR 0.72 s)</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-scanner="7T">HCP 7T (AP/PA, TR 1.0 s)</button></span>
     <span><span class="lbl">Phase encoding:</span><button type="button" class="linkbtn" data-pol="1" id="polA">LR</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-pol="-1" id="polB">RL</button></span>
@@ -118,7 +121,7 @@
   <div class="grid">
     <div>
       <div class="views">
-        <figure><svg class="view" id="axial" viewBox="0 0 300 300" role="img" aria-label="Top-down axial view of the brain shifting along the phase-encoding axis"></svg><figcaption id="axialCap">Axial view from above. The solid outline is the image as realignment sees it; the dashed outline is where the brain really is. Shifts drawn &times;300.</figcaption></figure>
+        <figure><svg class="view" id="axial" viewBox="0 0 300 300" role="img" aria-label="Top-down axial view of the brain shifting along the phase-encoding axis"></svg><figcaption id="axialCap">Axial view from above (left on left). The solid outline shows where realignment places the brain; the dashed outline shows its true position. Shifts drawn &times;300.</figcaption></figure>
         <figure><svg class="view" id="sagittal" viewBox="0 0 460 300" role="img" aria-label="Supine side view of the body in the scanner with the chest rising and the head nodding"></svg><figcaption>Side view, lying in the bore. The chest rises with each breath and the head tips slightly (pitch and <i>z</i>, drawn &times;300); this physical nod has the same sign in both phase-encoding directions.</figcaption></figure>
       </div>
       <canvas id="trace1" height="170" aria-label="Twenty seconds of apparent PE shift for both polarities and the physical nod"></canvas>
@@ -132,7 +135,7 @@
       <dt id="n1Nod"></dt><dd>physical nod (<i>z</i>), identical in both directions</dd>
     </dl>
   </div>
-  <p class="note">In HCP, the PE translation reversed sign between opposite polarities in 99.6% of 3T participants and 96% at 7T. Field strength and voxel geometry predict a 7T/3T displacement ratio of 1.54; averaging over each TR lowers it to 1.41 at participants&rsquo; own breathing rates, against 1.38 observed.</p>
+  <p class="note">In HCP, PE translation reversed sign between opposite polarities in almost every participant (99.6% at 3T, 96% at 7T), and the observed 7T/3T scaling matched the predicted 1.4&times; ratio after within-volume averaging.</p>
 </section>
 
 <section class="piece" id="censoring">
@@ -158,13 +161,13 @@
       <dt id="n2Field"></dt><dd>field shift (RMS PE translation)</dd>
     </dl>
   </div>
-  <p class="note">HCP 3T, raw FD at 0.20 mm: mean frame loss 39% (BMI under 25), 61% (25&ndash;30) and 85% (30 or more); after field removal 21%, 32% and 49%. Cohort median FD fell from 0.153 mm (raw) to 0.121 mm (field removed) and 0.017 mm (0.10 Hz low-pass), so low-pass thresholds need rescaling to about 0.02&ndash;0.03 mm.</p>
+  <p class="note">In HCP 3T, raw 0.20 mm censoring more than doubled from normal weight to BMI &ge; 30 (39% to 85%; falling to 21% to 49% after field removal), and 0.10 Hz low-pass filtering shrank median FD almost tenfold (0.153 to 0.017 mm), which is why low-pass thresholds rescale to roughly 0.02&ndash;0.03 mm.</p>
 </section>
 
 <section class="piece" id="nyquist">
   <p class="num">3</p>
   <h2>TR, breathing rate and Nyquist</h2>
-  <p class="lede">Motion parameters sample breathing once per volume. At TR 0.72 s every breath peak is caught; once breathing passes the Nyquist limit, 1/(2&middot;TR), the samples fold into a slower false wave that fixed notch filters miss.</p>
+  <p class="lede">Motion parameters sample breathing once per volume. At TR 0.72 s, volume samples capture every breath; once breathing passes the Nyquist limit, 1/(2&middot;TR), the samples fold into a slower false wave that fixed notch filters miss.</p>
   <div class="controls">
     <span class="slider"><span class="lbl">TR:</span><input type="range" id="tr" min="0.5" max="3" step="0.01" aria-label="Repetition time"><span class="val" id="trVal"></span></span>
     <span><span class="lbl">Presets:</span><button type="button" class="linkbtn" data-tr="0.72">0.72 s</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-tr="1.0">1.0 s</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-tr="1.4">1.4 s</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-tr="2.0">2.0 s</button></span>
@@ -188,7 +191,7 @@
 <section class="piece" id="cli">
   <p class="num">4</p>
   <h2>The matching <code style="font-size:.9em">neuroresp motion</code> command</h2>
-  <p class="lede">The command below follows the settings above: scanner, TR, phase-encoding axis, FD method and threshold. Choose the format of your motion file.</p>
+  <p class="lede">Updates from the scanner, TR, method, and threshold settings above. Choose your motion-file format to copy the command.</p>
   <div class="controls">
     <span><span class="lbl">Command:</span><button type="button" class="linkbtn" data-cmd="decensor">decensor</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-cmd="track">track</button></span>
     <span id="methodBox"><span class="lbl">Method:</span><button type="button" class="linkbtn" data-cmethod="pe_bandstop">PE band-stop</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-cmethod="field">field (belt)</button><span class="sep">&middot;</span><button type="button" class="linkbtn" data-cmethod="lowpass">low-pass</button></span>
@@ -201,11 +204,11 @@
   <p class="note" id="cliNote"></p>
 </section>
 
-<div class="prose">
-<h2 style="margin-top:52px">How the numbers are set</h2>
-<p>The page simulates one 14.4-minute resting run per setting. A breathing signal with natural breath-to-breath variation and occasional sighs drives three components of the six motion parameters: the field shift on the PE axis (0.0375 mm per respiratory SD at the HCP median BMI, with smaller field-locked roll and yaw), the physical nod (<i>z</i> 0.018 mm, pitch 0.011&deg;, <i>y</i> 0.004 mm), and head motion the belt does not predict. The field amplitude rises with BMI at the rate implied by the HCP regression (&beta; = 0.74 on log amplitude). The unpredicted motion was tuned so that raw, field-removed, band-stop and low-pass FD reproduce the HCP 3T censoring rates and FD medians above. Filters, FD and censoring follow <code>neuroresp.motion</code>: fourth-order Butterworth filters applied forwards and backwards, Power FD with a 50 mm head radius, and one frame before and two after each flagged frame.</p>
-<p>Source: Lindsay, S. (2026). Respiratory magnetic field shifts in fMRI realignment parameters: body size bias in motion censoring and belt-free breath timing. The routines are in <a href="https://github.com/brain-body-cognition/neuroresp">neuroresp</a>; see the <a href="../../usage/#motion-tracking-and-fd-decensoring">motion usage guide</a> and <a href="../../approach/#motion-censoring-and-head-nodding">scientific approach</a>.</p>
-</div>
+<details class="model-notes">
+  <summary>Model details and HCP calibration</summary>
+  <p>Each setting simulates one 14.4-minute resting run. A breathing trace with natural breath-to-breath variation and occasional sighs drives three parts of the six motion parameters: the field shift on the PE axis (0.0375 mm per respiratory SD at the HCP median BMI, with smaller field-locked roll and yaw at 3T), the physical nod (<i>z</i> 0.018 mm, pitch 0.011&deg;, <i>y</i> 0.004 mm), and head motion the belt does not predict. Field strength and voxel geometry predict a 7T/3T displacement ratio of 1.54 before averaging, which drops to 1.41 at participants&rsquo; breathing rates (1.38 observed). Field amplitude scales with BMI following the HCP regression (&beta; = 0.74 on log amplitude), and unpredicted motion is tuned so raw, field-removed, band-stop, and low-pass FD match HCP 3T censoring rates (39%, 61%, and 85% raw across BMI &lt; 25, 25&ndash;30, and &ge; 30; 21%, 32%, and 49% after field removal) and medians (0.153, 0.121, and 0.017 mm). Filters, FD, and censoring match <code>neuroresp.motion</code>: fourth-order Butterworth filters applied forwards and backwards, Power FD with a 50 mm head radius, and padding of one frame before and two after each flagged frame.</p>
+  <p>Source: Lindsay, S. (2026, manuscript in preparation). Respiratory magnetic field shifts in fMRI realignment parameters: body size bias in motion censoring and belt-free breath timing. The routines live in <a href="https://github.com/brain-body-cognition/neuroresp">neuroresp</a>; see the <a href="../../usage/#motion-tracking-and-fd-decensoring">motion usage guide</a> and <a href="../../approach/#motion-censoring-and-head-nodding">scientific approach</a>.</p>
+</details>
 <p class="licence">&copy; 2026 Shane Lindsay. Text and figures licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; code under the MIT licence as part of <a href="https://github.com/brain-body-cognition/neuroresp">neuroresp</a>.</p>
 </main>
 <script src="model.js"></script>
