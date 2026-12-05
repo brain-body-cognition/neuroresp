@@ -314,7 +314,9 @@ def test_fuse_cli_blocks_output_into_input_directory(tmp_path):
 
 
 def test_fuse_waveforms_belt_b0_and_ecg_precision_weighting():
-    from neuroresp import fuse_waveforms, respiration_from_ecg, simulate_respiration
+    from phrenic import simulate_respiration
+
+    from neuroresp import fuse_waveforms, respiration_from_ecg
 
     sim = simulate_respiration(
         duration_s=90.0, fs=50.0, ecg_fs=500.0, model="mechanics", preset="quiet_rest",

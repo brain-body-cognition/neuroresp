@@ -31,7 +31,8 @@ import matplotlib.pyplot as plt
 from scipy.interpolate import CubicSpline
 from scipy.signal import periodogram
 
-from neuroresp import clean_belt, simulate_respiration
+from neuroresp import clean_belt
+from phrenic import simulate_respiration
 from neuroresp.backends import run_extraction
 from neuroresp.breaths import segment_breaths, summarize_respiration
 from neuroresp.fuse import clipped_cycles, fuse_cycles, summarize_fused

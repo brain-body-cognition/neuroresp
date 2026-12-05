@@ -26,7 +26,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.signal import welch
 
-from neuroresp import clean_belt, simulate_respiration
+from neuroresp import clean_belt
+from phrenic import simulate_respiration
 from neuroresp.breaths import segment_breaths
 from neuroresp.meg import respiration_from_ecg
 

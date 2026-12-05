@@ -8,6 +8,6 @@ authors:
   - family-names: Lindsay
     given-names: Shane
     affiliation: University of Hull
-abstract: "Python software for recovering, cleaning, and modelling human breathing across fMRI, multi-echo fMRI, respiratory belts, direct airway recordings, ECG, and MEG head-position coils."
+abstract: "Python software for recovering, cleaning, and denoising human breathing across fMRI, multi-echo fMRI, respiratory belts, direct airway recordings, ECG, and MEG head-position coils."
 license: MIT
-repository-code: "https://github.com/shanelindsay/neuroresp"
+repository-code: "https://github.com/brain-body-cognition/neuroresp"

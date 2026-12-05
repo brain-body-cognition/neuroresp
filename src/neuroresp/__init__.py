@@ -7,11 +7,6 @@ from neuroresp.types import Acquisition, DenoiseDesign, ExtractionResult, RespSe
 __version__ = "0.1.1"
 _modules = {
     "analyse_airflow": "airflow",
-    "simulate_respiration": "sim.api",
-    "simulate_sensors_from_flow": "sim.api",
-    "simulate_two_pool_co2": "sim.gas",
-    "replay_sensor_array": "sim.replay",
-    "solve_lung_mechanics": "sim.mechanics",
     "run_extraction": "backends",
     "process_extraction": "signal",
     "build_design": "denoise",
@@ -66,7 +61,6 @@ __all__ = [
     "preflight_chpi",
     "preflight_ctf_hlc",
     "process_extraction",
-    "replay_sensor_array",
     "respiration_from_chpi",
     "respiration_from_ecg",
     "respiration_from_hlc",
@@ -75,10 +69,6 @@ __all__ = [
     "segment_belt_states",
     "segment_breaths",
     "separate_polarities",
-    "simulate_respiration",
-    "simulate_sensors_from_flow",
-    "simulate_two_pool_co2",
-    "solve_lung_mechanics",
     "summarize_respiration",
     "track_breaths_from_motion",
 ]

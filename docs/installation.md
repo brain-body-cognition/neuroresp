@@ -9,7 +9,7 @@ python -m pip install neuroresp
 For development work or running the test suite from a local clone, install the `dev` and `meg` extras together.
 
 ```sh
-git clone https://github.com/shanelindsay/neuroresp.git
+git clone https://github.com/brain-body-cognition/neuroresp.git
 cd neuroresp
 python -m pip install -e ".[dev,meg]"
 pytest

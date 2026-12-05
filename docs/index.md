@@ -6,11 +6,10 @@ Public neuroimaging cohorts often lack usable belt traces. Some datasets omit re
 
 ## Selecting a workflow
 
-The nine subcommands include a simulator for comparing sensor measurements against known breath timing and depth.
+Choose the command matching your recording format. For synthetic coupled recordings with known breath timing and lung mechanics, see the sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic).
 
 | Available data | Command | What it recovers |
 | :--- | :--- | :--- |
-| **Simulated breathing** | [neuroresp simulate](usage.md#simulate-coupled-multi-sensor-breathing) | Coupled airway, belt, ECG, and MRI signals, with breath landmarks and an overview figure |
 | **Multi-echo multiband fMRI (`MB ≥ 2`)** | [neuroresp extract](usage.md#extract-breathing-from-raw-fmri) on Echo 1, then [neuroresp denoise](usage.md#clean-tedana-outputs-with-joint-orthogonalisation) | Sub-TR phase-encoding shift from Echo 1 (`TE ≈ 10–14 ms`), projected orthogonal to rejected `tedana` ICA components |
 | **Single-echo multiband fMRI (`MB ≥ 2`)** | [neuroresp extract](usage.md#extract-breathing-from-raw-fmri), then [neuroresp denoise](usage.md#build-confounds-for-fmriprep-and-nilearn) | Phase-encoding displacement at `5–25 Hz`, resolving breathing above the `1 / (2·TR)` volume Nyquist limit |
 | **Single-band fMRI (`MB = 1`)** | [neuroresp extract](usage.md#extract-breathing-from-raw-fmri) (`interleaved_2pass` or `whole_volume`) | Two observations per TR on odd/even interleaved schedules, or one observation per volume |
@@ -24,14 +23,13 @@ The nine subcommands include a simulator for comparing sensor measurements again
 
 1. [Installation](installation.md) covers Python setup, optional `MNE` and `AFNI` support, and raw BIDS file requirements.
 2. [Scientific Approach](approach.md) explains the magnetic susceptibility physics, multiband slice registration, multi-echo `T2*` dynamics, subspace projection, and cardiac physiology.
-3. [Simulation Model](simulation.md) explains how the simulator separates quiet-rest lung and chest-wall mechanics from the forward sensor adapters.
-4. [Method Comparisons and Measurement Limits](comparisons.md) compares `neuroresp` with hardware belts, volume motion, phase unwrapping, BOLD neural networks, and peripheral physiology packages, and states which quantities remain uncalibrated.
-5. [Research Applications](applications.md) describes workflows for multi-echo connectivity, beltless neuroimaging, motion censoring, hybrid belt repair, peripheral physiology, and breath-hold reactivity.
-6. [Usage](usage.md) gives command and Python examples for `fMRIPrep`, `tedana`, `nilearn`, `MNE`, and Slurm clusters.
-7. [Tutorials](tutorials/index.md) provides six runnable Quarto walkthroughs covering belts and airflow, fMRI extraction and fusion, multi-echo denoising and FD decensoring, ECG/MEG head-coil tracking, lung-mechanics simulation, and cross-sensor replay and waveform rescue.
-8. [Outputs and Quality Control](outputs.md) defines every generated file, column, JSON field, and quality flag.
-9. [FAQ](faq.md) covers volume trimming, inhalation sign conventions, slow predictor choices, and single-band scans.
+3. [Method Comparisons and Measurement Limits](comparisons.md) compares `neuroresp` with hardware belts, volume motion, phase unwrapping, BOLD neural networks, and peripheral physiology packages, and states which quantities remain uncalibrated.
+4. [Research Applications](applications.md) describes workflows for multi-echo connectivity, beltless neuroimaging, motion censoring, hybrid belt repair, peripheral physiology, and breath-hold reactivity.
+5. [Usage](usage.md) gives command and Python examples for `fMRIPrep`, `tedana`, `nilearn`, `MNE`, and Slurm clusters.
+6. [Tutorials](tutorials/index.md) provides five runnable Quarto walkthroughs covering belts and airflow, fMRI extraction and fusion, multi-echo denoising and FD decensoring, ECG/MEG head-coil tracking, and waveform rescue.
+7. [Outputs and Quality Control](outputs.md) defines every generated file, column, JSON field, and quality flag.
+8. [FAQ](faq.md) covers volume trimming, inhalation sign conventions, slow predictor choices, and single-band scans.
 
 ## License
 
-`neuroresp` is released under the [MIT License](https://github.com/shanelindsay/neuroresp/blob/main/LICENSE).
+`neuroresp` is released under the [MIT License](https://github.com/brain-body-cognition/neuroresp/blob/main/LICENSE).

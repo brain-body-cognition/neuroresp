@@ -125,23 +125,6 @@ Each manifest row writes a run folder under `sub-XX/[ses-YY/]func/<run_id>/` wit
 | `participants_summary.tsv` | Per-participant run and QC counts, median rate and variability, mean coverage, and mean spectral SNR |
 | `cohort_qc.json`, `cohort_qc.png` | Cohort totals, flag frequencies, Nyquist-aliasing share, and cohort QC figure |
 
-### Simulation outputs
-
-`neuroresp simulate` writes synthetic sensor files on shared zero-based clocks ready for the rest of the CLI:
-
-| File in `--out` | Contents |
-| :--- | :--- |
-| `truth.tsv` | Complete ground-truth breaths with zero-flow landmarks, durations, pauses, `vt_l`, and `is_sigh` |
-| `flow.csv`, `nasal_pressure.csv` | `time_s` and either calibrated `flow_l_s` or nonlinear `nasal_pressure` |
-| `sub-sim_task-rest_desc-rip_physio.tsv.gz` + `.json` | Headerless DC-coupled RIP volume in litres with BIDS sidecar |
-| `sub-sim_task-rest_desc-acbelt_physio.tsv.gz` + `.json` | Headerless AC-coupled scanner belt, recording `UpperRail` in the sidecar when clipped |
-| `sub-sim_task-rest_desc-ripdual_physio.tsv.gz` + `.json` | Mechanics mode only: paired `chest` and `abdomen` DC RIP columns in litres (`chest + abdomen == rip_volume`) ready for `neuroresp belt --column chest --second-column abdomen` |
-| `mechanics.csv`, `ppg.csv` | Mechanics mode only: latent `pmus_cmh2o`, `alveolar_pressure_cmh2o`, separate ribcage/abdomen volumes, and finger PPG on the shared cardiac beat clock |
-| `sensors_extra.csv`, `bold_rrf.csv` | Mechanics mode only: `capnogram_mmhg`, `thermistor`, `thoracic_impedance`, `meg_chpi_ap_mm`, `meg_chpi_pitch_deg` on `time_s`, plus delayed cortical `bold_rv_rrf` on `mri_vol_time_s` |
-| `ecg.npz` | Synthetic chest ECG (`ecg`, `fs_ecg`) ready for `neuroresp meg --source ecg` |
-| `mri_subtr.csv`, `mri_vol.csv` | Signed `pe_mm` displacement sampled once per shot or once per volume |
-| `metadata.json`, `overview.png` | Generator parameters, seed, and five-row coupled sensor figure |
-
 ---
 
 ## Example QC and alignment figures

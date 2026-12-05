@@ -301,7 +301,7 @@ def test_fixed_ecg_has_no_respiratory_modulation(fs, hr, noise):
 
 @pytest.mark.parametrize("noise", [0, 0.001, 0.01])
 def test_simulator_uncoupled_ecg_fails_qc(noise):
-    from neuroresp import simulate_respiration
+    from phrenic import simulate_respiration
 
     sim = simulate_respiration(duration_s=120, heart_rate_bpm=68,
                                rsa_amp_bpm=0, qrs_mod_depth=0, noise_level=noise)
@@ -313,7 +313,7 @@ def test_simulator_uncoupled_ecg_fails_qc(noise):
 
 
 def test_ecg_rate_transition_preserves_local_fundamentals():
-    from neuroresp import simulate_respiration
+    from phrenic import simulate_respiration
 
     slow = simulate_respiration(duration_s=120, rate_bpm=10, rate_sd_bpm=0, vt_cv=0, seed=1)
     fast = simulate_respiration(duration_s=120, rate_bpm=22, rate_sd_bpm=0, vt_cv=0, seed=2)
@@ -342,7 +342,7 @@ def test_modulation_quality_independent_of_ecg_voltage_scale():
 
 @pytest.mark.parametrize("slow_rate,fast_rate", [(5, 10), (20, 27)])
 def test_moderate_rate_shift_stays_quiet_without_suppressing_fundamental(slow_rate, fast_rate):
-    from neuroresp import simulate_respiration
+    from phrenic import simulate_respiration
 
     slow = simulate_respiration(duration_s=120, rate_bpm=slow_rate, rate_sd_bpm=0, vt_cv=0, seed=1)
     fast = simulate_respiration(duration_s=120, rate_bpm=fast_rate, rate_sd_bpm=0, vt_cv=0, seed=2)

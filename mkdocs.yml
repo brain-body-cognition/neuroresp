@@ -1,6 +1,6 @@
 site_name: neuroresp
-site_description: Open-source Python toolkit for measuring and modelling human breathing in neuroimaging and physiology
-repo_url: https://github.com/shanelindsay/neuroresp
+site_description: Open-source Python toolkit for recovering, cleaning, and denoising human breathing in neuroimaging and physiology
+repo_url: https://github.com/brain-body-cognition/neuroresp
 theme:
   name: material
   logo: assets/logo.png
@@ -12,7 +12,6 @@ nav:
   - Overview: index.md
   - Installation: installation.md
   - Scientific Approach: approach.md
-  - Simulation Model: simulation.md
   - Comparisons & Tradeoffs: comparisons.md
   - Applications: applications.md
   - Usage (CLI & Python API): usage.md
@@ -22,7 +21,6 @@ nav:
       - 2. fMRI extraction and fusion: tutorials/fmri-extraction-and-fusion.md
       - 3. fMRI denoising and motion: tutorials/fmri-denoising-and-motion.md
       - 4. MEG ECG and head coils: tutorials/meg-ecg-and-head-coils.md
-      - 5. Lung mechanics and sensors: tutorials/lung-mechanics-and-sensors.md
-      - 6. Cross-sensor replay and CO₂: tutorials/cross-sensor-replay-and-fusion.md
+      - 5. Waveform rescue and cross-sensor replay: tutorials/cross-sensor-replay-and-fusion.md
   - Outputs & Quality Control: outputs.md
   - FAQ & Troubleshooting: faq.md

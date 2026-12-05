@@ -26,7 +26,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.signal import butter, sosfiltfilt
 
-from neuroresp import analyse_airflow, clean_belt, simulate_respiration
+from neuroresp import analyse_airflow, clean_belt
+from phrenic import simulate_respiration
 
 plt.rcParams.update({
     "axes.spines.top": False,

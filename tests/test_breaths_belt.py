@@ -248,7 +248,7 @@ def test_belt_exports_only_bandpass_timing_events(tmp_path):
 
 
 def test_clean_belt_default_band_limits_ar1_ringing():
-    from neuroresp import simulate_respiration
+    from phrenic import simulate_respiration
 
     s = simulate_respiration(
         duration_s=300.0, fs=50.0, model="mechanics", preset="quiet_rest",

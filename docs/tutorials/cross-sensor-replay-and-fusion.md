@@ -19,13 +19,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from scipy import signal
 
-from neuroresp import (
-    fuse_waveforms,
-    replay_sensor_array,
-    respiration_from_ecg,
-    simulate_respiration,
-    simulate_two_pool_co2,
-)
+from neuroresp import fuse_waveforms, respiration_from_ecg
+from phrenic import replay_sensor_array, simulate_respiration, simulate_two_pool_co2
 
 plt.rcParams.update({
     "axes.spines.top": False,
