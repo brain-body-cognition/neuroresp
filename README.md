@@ -23,13 +23,14 @@
   <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/tutorials/index.md">Tutorials</a> ·
   <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md">Outputs &amp; QC</a> ·
   <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/faq.md">FAQ</a> ·
+  <a href="https://huggingface.co/datasets/brain-body-cognition/harp-public">HARP Archive</a> ·
   <a href="https://github.com/brain-body-cognition/phrenic">phrenic (Forward Model)</a>
 </p>
 
 ---
 
 > [!NOTE]
-> **Sister package (forward respiratory modelling):** `neuroresp` works backwards from recorded fMRI, MEG, ECG, belts, and airflow to extract breathing and clean brain scans. For mechanistic forward simulation of lung mechanics, gas exchange, and coupled multi-sensor recordings, see our companion package [**`phrenic`**](https://github.com/brain-body-cognition/phrenic) and its [**interactive breathing simulator**](https://brain-body-cognition.github.io/phrenic/).
+> [HARP](https://github.com/brain-body-cognition/harp) brings human respiratory recordings into a common format. neuroresp recovers breathing from recordings and removes respiratory artefacts from fMRI. [phrenic](https://github.com/brain-body-cognition/phrenic) models how breathing generates sensor signals.
 
 `neuroresp` is a Python toolkit for recovering, cleaning, and denoising human breathing in neuroimaging and physiology studies.
 
@@ -210,6 +211,7 @@ The documentation site is at [brain-body-cognition.github.io/neuroresp](https://
 - [Tutorials (Runnable Quarto Walkthroughs)](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/tutorials/index.md)
 - [Outputs and Quality Control](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md)
 - [FAQ](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/faq.md)
+- [HARP archive on Hugging Face](https://huggingface.co/datasets/brain-body-cognition/harp-public) · [Dataset adapters on GitHub](https://github.com/brain-body-cognition/harp)
 - [Companion forward simulator: `phrenic`](https://github.com/brain-body-cognition/phrenic) ([interactive browser simulator](https://brain-body-cognition.github.io/phrenic/))
 
 ## Key References

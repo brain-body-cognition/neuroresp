@@ -32,3 +32,4 @@ nav:
   - Interactive explainers:
       - Respiratory motion in fMRI: https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/
       - phrenic breathing simulator: https://brain-body-cognition.github.io/phrenic/
+  - HARP respiratory archive: https://huggingface.co/datasets/brain-body-cognition/harp-public
