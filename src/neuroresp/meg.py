@@ -311,7 +311,8 @@ def respiration_from_ecg(ecg: np.ndarray, fs: float, n_out: int | None = None) -
     # Agreement of the two mechanisms (morphology vs RSA) on rate, as in the SL-781 gate.
     f_morph = breathing_rate_hz([g["r_amp"], g["qrs_area"]], hr_hz)
     f_rsa = breathing_rate_hz([g["rr"]], hr_hz)
-    return dict(wave=wave.astype("float32"), phase=phase.astype("float32"), env=env.astype("float32"),
+    return dict(time_s=np.arange(n_out) / FS_FEAT, fs_hz=FS_FEAT,
+                wave=wave.astype("float32"), phase=phase.astype("float32"), env=env.astype("float32"),
                 valid=valid, observed=observed, rate_bpm=rate.astype("float32"), hr_bpm=hr4.astype("float32"),
                 r_amp=g["r_amp"].astype("float32"), qrs_area=g["qrs_area"].astype("float32"),
                 rr=g["rr"].astype("float32"), r_peak_samples=pk[good], f_resp=f_resp, hr_mean=60 * hr_hz,

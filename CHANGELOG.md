@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 (2026-12-06)
+
+- The waveform column is now `respiration` (previously `respiration_mm`), with explicit units for each signal. `summary.json` records `neuroresp_version`.
+- `clean_belt` defaults to `polarity_known="unknown"` when belt orientation is unspecified.
+- ECG-derived MEG respiration distinguishes observed ECG coverage (`observed`) from samples passing respiratory quality checks (`valid`). `time_s` and `fs_hz` expose the 4 Hz feature clock.
+- Interoperability tests use `phrenic>=0.2.0` from PyPI.
+
 ## 0.1.2 (2026-12-05)
 
 - **Motion and FD decensoring (`motion`):** Added 2D quadrature respiratory gains and `field_energy_share` to `neuroresp.motion`; added separate `--raw-threshold-mm` support for rescaled low-pass FD comparisons; and made `--edge` trimming explicit across all decensoring methods (defaulting to `10` for reference-locked `pe`/`field` and `0` for filter-only methods).

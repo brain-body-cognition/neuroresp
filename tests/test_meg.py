@@ -30,6 +30,14 @@ def synthetic_ecg(rate_hz=0.25, hr=65.0, seed=0, rsa_time_offset=0.0):
     return ecg, resp, np.array(beats)
 
 
+def test_ecg_feature_clock_matches_waveform():
+    ecg, _, _ = synthetic_ecg()
+    result = M.respiration_from_ecg(ecg, FS_ECG, n_out=997)
+    assert result["fs_hz"] == 4.0
+    assert result["wave"].shape == result["time_s"].shape
+    np.testing.assert_array_equal(result["time_s"], np.arange(997) / 4.0)
+
+
 def test_breath_phase_tracks_volume():
     ecg, resp, _ = synthetic_ecg()
     r = M.respiration_from_ecg(ecg, FS_ECG)

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "neuroresp"
-version = "0.1.2"
+version = "0.2.0"
 description = "Open-source Python toolkit for recovering, cleaning, and denoising human breathing in neuroimaging and physiology"
 readme = "README.md"
 license = "MIT"
@@ -38,7 +38,7 @@ Documentation = "https://brain-body-cognition.github.io/neuroresp/"
 
 [project.optional-dependencies]
 meg = ["mne>=1.6"]
-dev = ["pytest>=8.0", "ruff>=0.5", "phrenic>=0.1.0"]
+dev = ["pytest>=8.0", "ruff>=0.5", "phrenic>=0.2.0"]
 
 [project.scripts]
 neuroresp = "neuroresp.cli:main"

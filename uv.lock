@@ -849,7 +849,7 @@ wheels = [
 
 [[package]]
 name = "neuroresp"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },
@@ -863,6 +863,7 @@ dependencies = [
 
 [package.optional-dependencies]
 dev = [
+    { name = "phrenic" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -877,6 +878,7 @@ requires-dist = [
     { name = "nibabel", specifier = ">=5.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pandas", specifier = ">=2.0" },
+    { name = "phrenic", marker = "extra == 'dev'", specifier = ">=0.2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
     { name = "scipy", specifier = ">=1.11" },
@@ -1142,6 +1144,23 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/ff/38/c848754ec307eec5164c5fbfa74ab98e4f2801f5c24614cdfcf0a975d3f2/pandas-3.1.2-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:568c78d6f970e7f7cc95815b8439097f96c36a83e6ac010fa77a090598787b35", size = 12923174, upload-time = "2026-11-30T17:15:10.285Z" },
     { url = "https://files.pythonhosted.org/packages/6e/db/f9f0a97c099f07f7bc9a88deb188670f2d1bfb68ca8b4cd93fa90d2ccda6/pandas-3.1.2-cp315-cp315t-win_amd64.whl", hash = "sha256:18cf3e93b3a992800cffe3000628ca6fdf636aed577f7e972871b7a5750c918a", size = 11211869, upload-time = "2026-11-30T17:15:13.321Z" },
     { url = "https://files.pythonhosted.org/packages/53/d0/fb6a3def92ab15333b7755e1a5e637a9b9aa8683ed7a29b59fd14d490b38/pandas-3.1.2-cp315-cp315t-win_arm64.whl", hash = "sha256:677cb21de2defd3a4f14096e6a04280a8687bcef91a1b18338508178a78ca338", size = 10616613, upload-time = "2026-11-30T17:15:16.113Z" },
+]
+
+[[package]]
+name = "phrenic"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pandas" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/03/7e/9c386ebd0c6a81e412d3869341da5a069bb185f6e28a4c4a55cfab8fc849/phrenic-0.2.0.tar.gz", hash = "sha256:f3bd7121940b4fbc34747a10614f47baa6ff863066f22a6a6c324a45173627d0", size = 70848, upload-time = "2026-12-06T06:23:58.758Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/37/a1/3b264b548a87953f4adb0cfb091d963c273b7f5ffd05df61759a9c60914b/phrenic-0.2.0-py3-none-any.whl", hash = "sha256:23362c869420fa028ea9951cd32f60971b9105671bcc095518dd21c31ba8a568", size = 61683, upload-time = "2026-12-06T06:23:57.398Z" },
 ]
 
 [[package]]

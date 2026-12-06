@@ -8,8 +8,8 @@ belt using simultaneous MRI B0 and ECG (`fuse_waveforms`), and propagate
 airflow through a two-pool CO₂ and BOLD model (`simulate_two_pool_co2`).
 
 Every example uses open-access recordings downloaded into `/tmp/` on
-first run. Install `neuroresp` in Python 3.11 or newer with
-`python -m pip install neuroresp`.
+first run. Install both packages in Python 3.11 or newer with
+`python -m pip install neuroresp phrenic`.
 
 ``` python
 from pathlib import Path
@@ -205,7 +205,7 @@ plt.show()
   flow, and dynamic thoraco-abdominal circumferences data for adults
   breathing under CPAP therapy (version 1.0.0). *PhysioNet*.
   https://doi.org/10.13026/25q9-y416
-- Schumann, A., & Bär, K.-J. (2022). Autonomic aging — A dataset to
+- Schumann, A., & Bär, K.-J. (2022). Autonomic aging: A dataset to
   quantify changes of cardiovascular autonomic function during healthy
   aging. *Scientific Data*, 9, 95.
   https://doi.org/10.1038/s41597-022-01202-y

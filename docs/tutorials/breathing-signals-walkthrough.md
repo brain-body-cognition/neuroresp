@@ -16,8 +16,8 @@ one-to-one onto airway flow.
 We start with a simulated recording where the underlying breath timing
 and artefacts are known, then run the same workflow on open-access human
 recordings with simultaneous chest and abdominal bands and calibrated
-airflow. Install `neuroresp` in Python 3.11 or newer with
-`python -m pip install neuroresp`.
+airflow. Install both packages in Python 3.11 or newer with
+`python -m pip install neuroresp phrenic`.
 
 ``` python
 import numpy as np
