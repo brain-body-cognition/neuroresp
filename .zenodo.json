@@ -1,7 +1,7 @@
 {
   "title": "neuroresp",
   "upload_type": "software",
-  "description": "Open-source Python toolkit for measuring and modelling human breathing in neuroimaging and physiology.",
+  "description": "Open-source Python toolkit for measuring and recovering human breathing from neuroimaging and physiological recordings.",
   "creators": [
     {
       "name": "Lindsay, Shane",

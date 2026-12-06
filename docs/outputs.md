@@ -1,12 +1,12 @@
 # Outputs and Quality Control
 
-Every extraction command in `neuroresp` writes the same five core files into `--out`. Once you know that layout, you can inspect quality, analyse individual breaths, or pass waveforms to `neuroresp denoise` the same way across fMRI, belts, airway flow, and M/EEG. See [Usage](usage.md) for command syntax and [FAQ](faq.md) for common interpretation questions.
+Extraction commands write run-level summaries, breath events and sampled waveforms into `--out`. Waveform columns and diagnostic files vary by source. See [Usage](usage.md) for command syntax and [FAQ](faq.md) for common interpretation questions.
 
 ---
 
 ## Shared outputs
 
-Running `extract`, `belt`, `airflow`, `motion track`, or `meg` creates a run folder like this:
+A typical fMRI extraction produces the following files.
 
 ```text
 sub-01/rest/
@@ -24,7 +24,7 @@ sub-01/rest/
 | `qc.png` | Open first to check the spectrum, zoomed waveform, slow drift or motion, and summary card. Pass `--no-plot` to skip it. |
 | `summary.json` | Run-level table for group analysis: breathing rate, timing variability, depth variability, coverage, and QC status. |
 | `breaths.tsv` | One row per complete breath with onset, peak, and end times, duration, rate, excursion, `clipped` flag, and `segment` ID. |
-| `respiration.csv` | Uniform-grid waveform, Glover phase, `rv_amp`, `rvt`, and quality masks. Pass this file directly to `neuroresp denoise`. |
+| `respiration.csv` | For denoise-compatible trackers, the uniform-grid waveform, Glover phase, `rv_amp`, `rvt`, and quality masks. Pass this file directly to `neuroresp denoise`. |
 | `*_physio.tsv.gz` + `.json` | Headerless BIDS-style physiology stream and sidecar with sampling rate, start time, columns, units, and polarity convention. |
 
 Every standalone CLI command records `neuroresp_version` and waveform `units` in `summary.json` (`mm` for MRI and motion tracking, `L` for calibrated airflow volume proxies, native sidecar units when supplied for belts, and `a.u.` otherwise), with matching `units` in `metadata.json` when written.
@@ -112,7 +112,7 @@ Airflow defines sighs above 1.75 times median VT, compared with twice median exc
 
 ### MEG and EEG (`neuroresp meg`)
 
-Writes the five shared files plus `<prefix>_qc.json`, keeping `observed_mask` (samples bracketed by observed beats or accepted head poses) distinct from `valid` (observed samples passing envelope and modulation QC). ECG runs emit `*_desc-ecg_physio.tsv.gz`; head-coil runs for both Elekta `cHPI` and CTF `HLC` emit `*_desc-chpi_physio.tsv.gz`, `chpi_qc.png`, and a 4 Hz CSV keeping anatomical `pitch_deg` and `ap_mm`. Paired runs (`--source both`) place the ECG outputs inside `ecg/` and write `overlay_qc.png`.
+Writes a standardised waveform in the `respiration_z` column of `respiration.csv`. MEG outputs omit `rv_amp`, `rvt` and `metadata.json`. The CSV keeps `observed_mask` (samples bracketed by observed beats or accepted head poses) separate from `valid` (observed samples passing envelope and modulation QC). ECG runs write `*_desc-ecg_physio.tsv.gz`. Elekta cHPI and CTF HLC runs write `*_desc-chpi_physio.tsv.gz` and a 4 Hz CSV containing anatomical `pitch_deg` and `ap_mm`. Standalone head-coil runs write `qc.png`. Paired runs (`--source both`) write `chpi_qc.png`, place the ECG outputs inside `ecg/` and write `overlay_qc.png`.
 
 Standalone head-coil cycles set `polarity_known: false`, changing to `approximate` when an unambiguous simultaneous ECG passes the [head-coil polarity gate](approach.md#breathing-from-continuous-head-position-coils). `<prefix>_qc.json` stores carrier and pose checks for Elekta, or `hardware: ctf_hlc` fiducial-geometry checks for CTF, alongside quiet coverage, fidget fraction, axis rates, and the independent 1/f spectral guard.
 

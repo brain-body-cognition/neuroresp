@@ -348,7 +348,7 @@ def test_fuse_waveforms_belt_b0_and_ecg_precision_weighting():
 
     # 2. Joint Belt + MRI B0 + ECG combines by inverse variance and rejects a corrupted channel.
     ecg_r = respiration_from_ecg(sim["ecg"], sim["ecg_fs"])
-    t_ecg = np.arange(len(ecg_r["wave"]), dtype=float) * (90.0 / len(ecg_r["wave"]))
+    t_ecg = ecg_r["time_s"]
     rng = np.random.default_rng(9)
     noise_only = rng.standard_normal(len(t_ecg))
     joint = fuse_waveforms(
@@ -406,3 +406,50 @@ def test_fuse_cli_writes_fused_respiration_with_optional_ecg(tmp_path):
     assert summary["waveform_rescue"]["rescued_fraction"] > 0.15
     assert summary["waveform_rescue"]["aux_weights"]["mri"] > 0.0
     assert summary["waveform_rescue"]["aux_weights"]["ecg"] > 0.0
+
+
+def test_fuse_cli_rescues_clipping_with_belt_and_meg_outputs(tmp_path):
+    from phrenic import simulate_respiration
+    from neuroresp.breaths import COLUMNS
+    from neuroresp.io import load_resp_csv
+
+    sim = simulate_respiration(duration_s=90, fs=50, ecg_fs=500, model="mechanics",
+                               preset="quiet_rest", belt_clip_quantile=0.86, seed=3,
+                               rsa_amp_bpm=4, noise_level=0.01)
+    belt, mri, ecg, fused = (tmp_path / name for name in ("belt", "mri", "ecg", "fused"))
+    belt_file = tmp_path / "belt.csv"
+    pd.DataFrame({"belt": sim["ac_belt"]}).to_csv(belt_file, index=False)
+    cli("belt", belt_file, "--fs", 50, "--upper-rail", sim["belt_upper_rail"],
+        "--out", belt, "--no-plot")
+    ecg_file = tmp_path / "ecg.npz"
+    np.savez(ecg_file, ecg=sim["ecg"], fs_ecg=sim["ecg_fs"])
+    cli("meg", ecg_file, "--source", "ecg", "--out", ecg, "--no-plot")
+    mri.mkdir()
+    pd.DataFrame(columns=COLUMNS).to_csv(mri / "breaths.tsv", sep="\t", index=False)
+    pd.DataFrame({"time_s": sim["mri_subtr_time_s"], "respiration": sim["mri_subtr_pe_mm"]}).to_csv(
+        mri / "respiration.csv", index=False)
+
+    # Use a different waveform clock to exercise alignment to the native clipping mask.
+    belt_csv = belt / "respiration.csv"
+    samples = pd.read_csv(belt_csv).iloc[1::3]
+    assert samples.observed_mask.all()
+    samples.to_csv(belt_csv, index=False)
+    cli("fuse", belt, mri, "--ecg", ecg, "--out", fused)
+    result = pd.read_csv(fused / "fused_respiration.csv")
+    mask_file = next(belt.glob("*_desc-belt_physio.json"))
+    flags = pd.read_csv(mask_file.with_suffix(".tsv.gz"), sep="\t", header=None,
+                        names=json.loads(mask_file.read_text())["Columns"])
+    assert not flags.loose_belt.any()
+    assert result.belt_bad.sum() > 0
+    np.testing.assert_array_equal(result.belt_bad, flags.rail_clipped.iloc[1::3])
+    rescue = json.loads((fused / "summary.json").read_text())["waveform_rescue"]
+    assert rescue["rescued_fraction"] > 0
+    assert rescue["aux_weights"]["ecg"] > 0
+    assert (fused / "overlay_qc.png").is_file()
+    for csv in (ecg / "respiration.csv", fused / "fused_respiration.csv"):
+        with pytest.raises(ValueError, match="required tracker columns"):
+            load_resp_csv(csv)
+    for invalid_ecg in (tmp_path / "missing.csv", mri / "breaths.tsv"):
+        with pytest.raises(subprocess.CalledProcessError) as err:
+            cli("fuse", belt, mri, "--ecg", invalid_ecg, "--out", fused)
+        assert "Cannot read --ecg waveform" in err.value.stderr

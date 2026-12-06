@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0d9488.svg" alt="License: MIT"></a>
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-0d9488.svg" alt="License: MIT"></a>
   <a href="https://doi.org/10.5281/zenodo.24832244"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24832244.svg" alt="DOI"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-1e293b.svg" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/BIDS-Physio-2563eb.svg" alt="BIDS Physio">
@@ -16,13 +16,13 @@
 <p align="center">
   <a href="https://brain-body-cognition.github.io/neuroresp/">Documentation</a> ·
   <a href="https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/">Respiratory Motion Explainer</a> ·
-  <a href="docs/approach.md">Scientific Approach</a> ·
-  <a href="docs/comparisons.md">Comparisons &amp; Limits</a> ·
-  <a href="docs/applications.md">Applications</a> ·
-  <a href="docs/usage.md">Usage</a> ·
-  <a href="docs/tutorials/index.md">Tutorials</a> ·
-  <a href="docs/outputs.md">Outputs &amp; QC</a> ·
-  <a href="docs/faq.md">FAQ</a> ·
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md">Scientific Approach</a> ·
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md">Comparisons &amp; Limits</a> ·
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/applications.md">Applications</a> ·
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md">Usage</a> ·
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/tutorials/index.md">Tutorials</a> ·
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md">Outputs &amp; QC</a> ·
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/faq.md">FAQ</a> ·
   <a href="https://github.com/brain-body-cognition/phrenic">phrenic (Forward Model)</a>
 </p>
 
@@ -41,7 +41,7 @@ Every method relies on signal physics with no training data, writing breath tabl
 
 ![Real human recordings: breathing recovered from brain scans and ECG vs. direct references](https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/figures/hero_real_overlays.png)
 
-*Figure 1. Sixty-second real-data overlays comparing breathing recovered by `neuroresp` (orange) against physical belts (teal) and exhaled CO₂ (dashed blue) across 7T multiband fMRI (WAND; McNabb et al., 2025), legacy single-band 3T fMRI above the volume Nyquist limit, and single-lead chest ECG (Autonomic Aging dataset; Schumann & Bär, 2022). See [Comparisons & Limits](docs/comparisons.md) for cohort benchmarks and [Outputs & QC](docs/outputs.md#example-qc-and-alignment-figures) for four-panel quality reports.*
+*Figure 1. Sixty-second real-data overlays comparing breathing recovered by `neuroresp` (orange) against physical belts (teal) and exhaled CO₂ (dashed blue) across 7T multiband fMRI (WAND; McNabb et al., 2025), legacy single-band 3T fMRI above the volume Nyquist limit, and single-lead chest ECG (Autonomic Aging dataset; Schumann & Bär, 2022). See [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md) for cohort benchmarks and [Outputs & QC](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md#example-qc-and-alignment-figures) for four-panel quality reports.*
 
 ## Methodological contributions
 
@@ -57,14 +57,14 @@ Choose the command that matches your recording (each workflow is also available 
 
 | Input | Command | Purpose |
 | :--- | :--- | :--- |
-| **Raw 4D fMRI (multiband or single-band)** | [neuroresp extract](docs/usage.md#extract-breathing-from-raw-fmri) | Recovers sub-TR breathing from slice-group magnetic field shifts |
-| **fMRI or `tedana` multi-echo outputs** | [neuroresp denoise](docs/usage.md#build-confounds-for-fmriprep-and-nilearn) | Builds fast phase and slow vascular regressors, orthogonal to rejected `tedana` components |
-| **Six-parameter motion file** | [neuroresp motion](docs/usage.md#motion-tracking-and-fd-decensoring) | Tracks breathing at short TRs and strips respiratory shifts from framewise displacement |
-| **Respiratory belt or dual-band RIP** | [neuroresp belt](docs/usage.md#hardware-belts) | Flags clipping and loose straps, sums paired RIP bands, and optionally segments four chest-wall states |
-| **Spirometer, pneumotachograph, or nasal cannula** | [neuroresp airflow](docs/usage.md#measure-direct-airway-flow) | Extracts breath landmarks, relative pauses, motor shape, and calibrated ventilation |
-| **Clipped belt + fMRI (+ optional ECG)** | [neuroresp fuse](docs/usage.md#hybrid-belt-and-mri-cycle-fusion) | Bridges clipped belt cycles and repairs clipped belt waveforms with MRI B0 and optional ECG |
-| **MEG or EEG with ECG or head coils (Elekta cHPI, CTF HLC)** | [neuroresp meg](docs/usage.md#recover-breathing-from-meg-and-eeg) | Recovers breathing from QRS morphology, RSA, and continuous head-coil motion |
-| **Full BIDS study** | [neuroresp batch](docs/usage.md#batch-processing-and-slurm-arrays) | Discovers runs, executes locally or on Slurm, and builds cohort QC tables and plots |
+| **Raw 4D fMRI (multiband or single-band)** | [neuroresp extract](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#extract-breathing-from-raw-fmri) | Recovers sub-TR breathing from slice-group magnetic field shifts |
+| **fMRI or `tedana` multi-echo outputs** | [neuroresp denoise](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#build-confounds-for-fmriprep-and-nilearn) | Builds fast phase and slow vascular regressors, orthogonal to rejected `tedana` components |
+| **Six-parameter motion file** | [neuroresp motion](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#motion-tracking-and-fd-decensoring) | Tracks breathing at short TRs and strips respiratory shifts from framewise displacement |
+| **Respiratory belt or dual-band RIP** | [neuroresp belt](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#hardware-belts) | Flags clipping and loose straps, sums paired RIP bands, and optionally segments four chest-wall states |
+| **Spirometer, pneumotachograph, or nasal cannula** | [neuroresp airflow](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#measure-direct-airway-flow) | Extracts breath landmarks, relative pauses, motor shape, and calibrated ventilation |
+| **Clipped belt + fMRI (+ optional ECG)** | [neuroresp fuse](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#hybrid-belt-and-mri-cycle-fusion) | Bridges clipped belt cycles and repairs clipped belt waveforms with MRI B0 and optional ECG |
+| **MEG or EEG with ECG or head coils (Elekta cHPI, CTF HLC)** | [neuroresp meg](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#recover-breathing-from-meg-and-eeg) | Recovers breathing from QRS morphology, RSA, and continuous head-coil motion |
+| **Full BIDS study** | [neuroresp batch](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#batch-processing-and-slurm-arrays) | Discovers runs, executes locally or on Slurm, and builds cohort QC tables and plots |
 
 ## Install
 
@@ -88,7 +88,7 @@ Every breath changes the amount of air in the lungs and shifts the magnetic fiel
 neuroresp extract sub-01_task-rest_echo-1_bold.nii.gz --out derivatives/neuroresp/sub-01/rest
 ```
 
-This writes a BIDS physiology file (`*_desc-mri_physio.tsv.gz`), a processed waveform (`respiration.csv`), a breath table (`breaths.tsv`), run summaries (`summary.json`), and a four-panel quality report (`qc.png`). Scan polarity sets the sign of the shift, so telling inhalation from exhalation requires an external reference. Large head movements and unusually regular breathing locked to the repetition rate can also distort the trace. See [Scientific Approach](docs/approach.md#sub-tr-sampling-from-multiband-slice-stacks), [Comparisons & Limits](docs/comparisons.md#measurement-limits), and [Usage](docs/usage.md#extract-breathing-from-raw-fmri).
+This writes a BIDS physiology file (`*_desc-mri_physio.tsv.gz`), a processed waveform (`respiration.csv`), a breath table (`breaths.tsv`), run summaries (`summary.json`), and a four-panel quality report (`qc.png`). Scan polarity sets the sign of the shift, so telling inhalation from exhalation requires an external reference. Large head movements and unusually regular breathing locked to the repetition rate can also distort the trace. See [Scientific Approach](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md#sub-tr-sampling-from-multiband-slice-stacks), [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md#measurement-limits), and [Usage](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#extract-breathing-from-raw-fmri).
 
 ---
 
@@ -118,7 +118,7 @@ neuroresp denoise derivatives/neuroresp/sub-01/rest/respiration.csv \
 neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method pe_bandstop --pe-axis 0 --out fd-rest
 ```
 
-`neuroresp motion` also tracks breathing directly from fast-TR motion tables (`track`) and separates field shifts from physical nodding across opposite phase-encoding scans (`separate`), supporting AFNI, HCP, fMRIPrep, and SPM motion files. The [interactive respiratory motion explainer](https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/) shows why, with HCP-calibrated polarity, censoring and TR examples and the matching command for each setting. See [Multi-echo ICA and Echo 1](docs/approach.md#multi-echo-ica-and-echo-1), [Motion censoring and head nodding](docs/approach.md#motion-censoring-and-head-nodding), and [Usage](docs/usage.md#clean-tedana-outputs-with-joint-orthogonalisation).
+`neuroresp motion` also tracks breathing directly from fast-TR motion tables (`track`) and separates field shifts from physical nodding across opposite phase-encoding scans (`separate`), supporting AFNI, HCP, fMRIPrep, and SPM motion files. The [interactive respiratory motion explainer](https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/) shows why, with HCP-calibrated polarity, censoring and TR examples and the matching command for each setting. See [Multi-echo ICA and Echo 1](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md#multi-echo-ica-and-echo-1), [Motion censoring and head nodding](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md#motion-censoring-and-head-nodding), and [Usage](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#clean-tedana-outputs-with-joint-orthogonalisation).
 
 ---
 
@@ -126,7 +126,7 @@ neuroresp motion decensor Movement_Regressors.txt --tr 0.72 --method pe_bandstop
 
 Chest-wall belts and direct airway sensors measure different physical quantities, so `neuroresp` gives each its own command while keeping their outputs compatible with `neuroresp denoise`.
 
-- **`neuroresp belt`** cleans pneumatic and RIP belts, separating rail saturation from loose straps before writing breath tables and `respiration.csv`. On calibrated DC-coupled bands, `--states --dc-coupled` segments chest-wall expansion, recoil, and peak or trough dwell, and `--second-column` sums paired chest and abdomen RIP bands for within-person contour and hold comparisons.
+- **`neuroresp belt`** cleans pneumatic and RIP belts, separating rail saturation from loose straps before writing breath tables and `respiration.csv`. On calibrated DC-coupled bands, `--states --polarity-known true --dc-coupled` segments chest-wall expansion, recoil, and peak or trough dwell, and `--second-column` sums paired chest and abdomen RIP bands for within-person contour and hold comparisons.
 - **`neuroresp airflow`** analyses spirometry, pneumotachography, and nasal-cannula recordings using per-breath relative flow thresholds, keeping pauses and flow shape comparable across changes in gain. Pass `--calibrated` to compute tidal volume and both accepted-cycle and observed-time minute ventilation in L/s; `respiration.csv` exports an integrated lung-volume proxy for denoising.
 
 ```sh
@@ -134,14 +134,14 @@ Chest-wall belts and direct airway sensors measure different physical quantities
 neuroresp belt sub-01_task-rest_physio.tsv.gz --out belt-rest
 
 # Calibrated dual-band RIP with four-state chest-wall segmentation
-neuroresp belt rip.csv --fs 100 --column chest --second-column abdomen --states --dc-coupled --out rip-states
+neuroresp belt rip.csv --fs 100 --column chest --second-column abdomen --states --polarity-known true --dc-coupled --out rip-states
 
 # Direct airway flow and nasal pressure
 neuroresp airflow cannula.csv --column pressure --fs 6 --sensor nasal_pressure --out nasal-rest
 neuroresp airflow spirometry.csv --column flow --fs 100 --calibrated --out spirometry-rest
 ```
 
-See [Hardware belts](docs/usage.md#hardware-belts), [Measure direct airway flow](docs/usage.md#measure-direct-airway-flow), and [Chest-wall movement versus airway timing](docs/comparisons.md#chest-wall-movement-versus-airway-timing).
+See [Hardware belts](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#hardware-belts), [Measure direct airway flow](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#measure-direct-airway-flow), and [Chest-wall movement versus airway timing](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md#chest-wall-movement-versus-airway-timing).
 
 ---
 
@@ -157,7 +157,7 @@ neuroresp fuse belt-rest derivatives/neuroresp/sub-01/rest --out fused-rest
 
 *Figure 3. Raw 400 Hz abdominal belt (teal, left axis) alongside 3T fMRI phase-encoding shift (orange, right axis, TR 0.72 s) from a Human Connectome Project resting scan (Van Essen et al., 2013). During the sigh, the belt flattens at its 4095 upper rail (shaded) and then hits its 0 lower rail while the fMRI shift continues tracking the full excursion.*
 
-See [Hybrid belt and MRI cycle fusion](docs/usage.md#hybrid-belt-and-mri-cycle-fusion) and [Outputs](docs/outputs.md#command-specific-outputs).
+See [Hybrid belt and MRI cycle fusion](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#hybrid-belt-and-mri-cycle-fusion) and [Outputs](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md#command-specific-outputs).
 
 ---
 
@@ -179,7 +179,7 @@ Raw MEG recordings with continuous head localisation also capture breathing thro
 
 *Figure 5. Mechanical head-coil motion (`cHPI`) aligned against independent ECG-derived respiration in a real human MEG recording (OpenNeuro `ds008861`).*
 
-See [ECG shape and heart rate in MEG and EEG](docs/approach.md#ecg-shape-and-heart-rate-in-meg-and-eeg), [Comparisons & Limits](docs/comparisons.md#benchmarks), and [Usage](docs/usage.md#recover-breathing-from-meg-and-eeg) for validation tables, `.npz` inputs, and polarity flags.
+See [ECG shape and heart rate in MEG and EEG](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md#ecg-shape-and-heart-rate-in-meg-and-eeg), [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md#benchmarks), and [Usage](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#recover-breathing-from-meg-and-eeg) for validation tables, `.npz` inputs, and polarity flags.
 
 ---
 
@@ -191,7 +191,7 @@ Need synthetic ground truth to test a pipeline, demonstrate belt clipping and sl
 phrenic simulate --out demo --preset quiet_rest --duration-s 90 --sigh-times 18 \
   --hold 42:6 --hold-phase peak --belt-clip-quantile 0.92 --loose 68:5
 neuroresp airflow demo/flow.csv --fs 100 --calibrated --out demo/airflow
-neuroresp belt demo/sub-sim_task-rest_desc-rip_physio.tsv.gz --dc-coupled --states --loose-min-s 0 --out demo/belt
+neuroresp belt demo/sub-sim_task-rest_desc-rip_physio.tsv.gz --dc-coupled --states --polarity-known true --loose-min-s 0 --out demo/belt
 neuroresp meg demo/ecg.npz --source ecg --out demo/meg
 ```
 
@@ -201,15 +201,15 @@ neuroresp meg demo/ecg.npz --source ecg --out demo/meg
 
 The documentation site is at [brain-body-cognition.github.io/neuroresp](https://brain-body-cognition.github.io/neuroresp/).
 
-- [Overview and Workflow Selector](docs/index.md)
-- [Installation](docs/installation.md)
-- [Scientific Approach](docs/approach.md)
-- [Method Comparisons and Measurement Limits](docs/comparisons.md)
-- [Research Applications](docs/applications.md)
-- [Usage (CLI & Python API)](docs/usage.md)
-- [Tutorials (Runnable Quarto Walkthroughs)](docs/tutorials/index.md)
-- [Outputs and Quality Control](docs/outputs.md)
-- [FAQ](docs/faq.md)
+- [Overview and Workflow Selector](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/index.md)
+- [Installation](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/installation.md)
+- [Scientific Approach](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md)
+- [Method Comparisons and Measurement Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md)
+- [Research Applications](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/applications.md)
+- [Usage (CLI & Python API)](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md)
+- [Tutorials (Runnable Quarto Walkthroughs)](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/tutorials/index.md)
+- [Outputs and Quality Control](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md)
+- [FAQ](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/faq.md)
 - [Companion forward simulator: `phrenic`](https://github.com/brain-body-cognition/phrenic) ([interactive browser simulator](https://brain-body-cognition.github.io/phrenic/))
 
 ## Key References
@@ -229,8 +229,8 @@ Computational work was supported by the Viper and Vardent high-performance compu
 - Schumann, A., & Bär, K.-J. (2022). Autonomic aging: A dataset to quantify changes of cardiovascular autonomic function during healthy aging. *Scientific Data*. https://doi.org/10.1038/s41597-022-01202-y
 - Van Essen, D. C., Smith, S. M., Barch, D. M., et al. (2013). The WU-Minn Human Connectome Project: An overview. *NeuroImage*. https://doi.org/10.1016/j.neuroimage.2013.05.041 *(Data were provided in part by the Human Connectome Project, WU-Minn Consortium, Principal Investigators David Van Essen and Kamil Ugurbil, 1U54MH091657, funded by the 16 NIH Institutes and Centers supporting the NIH Blueprint for Neuroscience Research and by the McDonnell Center for Systems Neuroscience at Washington University.)*
 - Wakeman, D. G., & Henson, R. N. (2015). A multi-subject, multi-modal human neuroimaging dataset. *Scientific Data*. https://doi.org/10.1038/sdata.2015.1
-- Additional OpenNeuro multi-echo, cortico-spinal, and MEG recordings (`ds004662`, `ds006926`, `ds008861`, `ds005883`) and calibrated spirometry/RIP recordings used for airflow and belt-state benchmarks (see [Comparisons & Limits](docs/comparisons.md)).
+- Additional OpenNeuro multi-echo, cortico-spinal, and MEG recordings (`ds004662`, `ds006926`, `ds008861`, `ds005883`) and calibrated spirometry/RIP recordings used for airflow and belt-state benchmarks (see [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md)).
 
 ## Citation & License
 
-If you use `neuroresp` in published work, please cite [CITATION.cff](CITATION.cff) (DOI: [10.5281/zenodo.24832244](https://doi.org/10.5281/zenodo.24832244)). Released under the [MIT License](LICENSE).
+If you use `neuroresp` in published work, please cite [CITATION.cff](https://github.com/brain-body-cognition/neuroresp/blob/main/CITATION.cff) (DOI: [10.5281/zenodo.24832244](https://doi.org/10.5281/zenodo.24832244)). Released under the [MIT License](https://github.com/brain-body-cognition/neuroresp/blob/main/LICENSE).

@@ -125,6 +125,12 @@ def load_resp_csv(path) -> RespSeries:
     """Reload a respiration.csv written above, including QC when metadata is present."""
     path = Path(path)
     table = pd.read_csv(path)
+    required = {"time_s", "raw_pe_mm", "respiration", "respiration_z", "phase_rad", "rv_amp",
+                "rvt", "peak", "trough", "stillness_mask", "motion_spike_mask"}
+    missing = required.difference(table.columns)
+    if missing:
+        raise ValueError(f"{path} lacks required tracker columns: {', '.join(sorted(missing))}. "
+                         "Use a respiration.csv from extract, belt, airflow or motion track.")
     time = table["time_s"].to_numpy(dtype=float)
     dt = np.diff(time)
     if not dt.size or not np.all(np.isfinite(dt)) or dt.min() <= 0 or not np.allclose(dt, dt[0]):

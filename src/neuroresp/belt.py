@@ -276,8 +276,10 @@ def cli_run(argv=None):
     check_output_collisions((args.physio_file, args.sidecar), (out / name for name in names))
     x, fs, start, meta = load_bids_physio(args.physio_file, args.sidecar, args.column, args.fs,
                                          second_column=args.second_column)
-    resp, breaths, summary, masks = clean_belt(x, fs, start_time=start, lower_rail=args.lower_rail,
-                                              upper_rail=args.upper_rail, polarity_known=args.polarity_known,
+    lower = args.lower_rail if args.lower_rail is not None else meta.get("LowerRail")
+    upper = args.upper_rail if args.upper_rail is not None else meta.get("UpperRail")
+    resp, breaths, summary, masks = clean_belt(x, fs, start_time=start, lower_rail=lower,
+                                              upper_rail=upper, polarity_known=args.polarity_known,
                                               dc_coupled=args.dc_coupled, states=args.states,
                                               loose_min_s=args.loose_min_s)
     if args.second_column is not None:

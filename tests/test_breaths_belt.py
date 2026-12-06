@@ -376,3 +376,21 @@ def test_belt_does_not_overwrite_inputs(tmp_path, capsys, collision):
         main(["belt", str(raw), "--out", str(tmp_path), *args])
     assert exc.value.code != 0 and "would overwrite an input file" in capsys.readouterr().err
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
+def test_belt_cli_uses_sidecar_rails_with_independent_override(tmp_path):
+    from neuroresp.belt import cli_run
+
+    raw = np.sin(np.arange(1200) * 2 * np.pi / 80)
+    path = tmp_path / "run_physio.tsv"
+    np.savetxt(path, raw)
+    path.with_suffix(".json").write_text(json.dumps({
+        "Columns": ["belt"], "SamplingFrequency": 20, "UpperRail": 0.7, "LowerRail": -0.8,
+    }))
+    for extra, upper in (([], 0.7), (["--upper-rail", "2"], 2)):
+        out = tmp_path / str(upper)
+        cli_run([str(path), "--out", str(out), "--dc-coupled", "--no-plot", *extra])
+        side = next(out.glob("*_physio.json"))
+        flags = pd.read_csv(side.with_suffix(".tsv.gz"), sep="\t", header=None,
+                            names=json.loads(side.read_text())["Columns"])
+        np.testing.assert_array_equal(flags.rail_clipped, (raw >= upper) | (raw <= -0.8))

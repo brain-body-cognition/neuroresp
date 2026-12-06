@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import sys
 
+from . import __version__
+
 
 def _extract(args):
     from .backends import run_extraction
@@ -125,7 +127,8 @@ def _denoise(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="neuroresp", description="Measure, recover, and model human breathing across neuroimaging and respiratory recordings.")
+    parser = argparse.ArgumentParser(prog="neuroresp", description="Measure and recover human breathing from neuroimaging and respiratory recordings.")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     extract = sub.add_parser("extract", help="Extract respiration from a native 4D EPI run")
     extract.add_argument("image", type=Path)

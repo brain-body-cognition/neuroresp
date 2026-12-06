@@ -144,16 +144,16 @@ pd.Series({
 })
 ```
 
-The loose-strap dropout splits the recording into two segments (`n_segments = 2`), so lagged variability metrics (`RMSSD`, `amp_lsd`) are computed within uninterrupted stretches only. Clipped cycles are flagged in `breaths_ac`, excluded from depth dispersion, and cause `sigh_rate_per_min` to be set to `None` (`sigh_rate_censored = True`) rather than zero. Median breathing rate is still recovered from the clean cycles.
+Belt QC leaves three observed segments. Lagged variability metrics (`RMSSD`, `amp_lsd`) use only successive breaths within each segment. Clipped cycles are flagged in `breaths_ac`, excluded from depth dispersion, and cause `sigh_rate_per_min` to be set to `None` (`sigh_rate_censored = True`) rather than zero. Median breathing rate is still recovered from the clean cycles.
 
-For the DC-coupled trace, passing `dc_coupled=True` restricts clipping detection to explicit rail bounds so genuine flat holds are not treated as saturation. Because loose-strap detection defaults to 4 s of low excursion, we set `loose_min_s=0` to keep the 6 s hold observed, and enable `states=True` to segment chest-wall expansion, recoil, and dwell.
+For the DC-coupled trace, passing `dc_coupled=True` restricts clipping detection to explicit rail bounds so genuine flat holds are not treated as saturation. Because loose-strap detection defaults to 4 s of low excursion, we set `loose_min_s=0` to keep the 6 s hold observed, and enable `polarity_known="true", states=True` to segment chest-wall expansion, recoil, and dwell.
 
 ```{python}
 resp_dc, breaths_dc, summary_dc, _ = clean_belt(
     sim["rip_volume"],
     sim["fs"],
     dc_coupled=True,
-    states=True,
+    polarity_known="true", states=True,
     loose_min_s=0,
 )
 
@@ -249,15 +249,15 @@ pd.Series({
 
 ## 5. Four-state segmentation on DC-coupled belts
 
-Next we run `clean_belt(..., dc_coupled=True, states=True)` on the summed chest and abdominal bands from the same normal and deep recordings. The outputs are named after chest-wall movement (`expansion_s`, `recoil_s`, `peak_dwell_s`, `trough_dwell_s`) rather than airway zero-flow timing, and are intended for within-person comparisons on calibrated DC-coupled bands.
+Next we run `clean_belt(..., dc_coupled=True, polarity_known="true", states=True)` on the summed chest and abdominal bands from the same normal and deep recordings. The outputs are named after chest-wall movement (`expansion_s`, `recoil_s`, `peak_dwell_s`, `trough_dwell_s`) rather than airway zero-flow timing, and are intended for within-person comparisons on calibrated DC-coupled bands.
 
 ```{python}
 chest_d = df_deep["Chest [mm]"].to_numpy(float)
 abd_d = df_deep["Abd [mm]"].to_numpy(float)
 dual_d = (chest_d - np.nanmedian(chest_d)) + (abd_d - np.nanmedian(abd_d))
 
-resp_b_norm, _, sum_b_norm, _ = clean_belt(dual_n, fs, dc_coupled=True, states=True)
-resp_b_deep, _, sum_b_deep, _ = clean_belt(dual_d, fs, dc_coupled=True, states=True)
+resp_b_norm, _, sum_b_norm, _ = clean_belt(dual_n, fs, dc_coupled=True, polarity_known="true", states=True)
+resp_b_deep, _, sum_b_deep, _ = clean_belt(dual_d, fs, dc_coupled=True, polarity_known="true", states=True)
 
 state_cols = [
     "n_state_cycles", "expansion_s", "recoil_s",

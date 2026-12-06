@@ -275,7 +275,7 @@ neuroresp meg sub-01_task-rest_meg.fif --source chpi --chpi-method pitch_ap --ou
 neuroresp meg sub-01_task-rest_meg.fif --source both --out derivatives/neuroresp/sub-01/meg_both
 ```
 
-In Python with an already-open MNE `Raw` object:
+In Python, pass the recording path to `extract_from_raw`.
 
 ``` python
 from neuroresp.meg import extract_from_raw

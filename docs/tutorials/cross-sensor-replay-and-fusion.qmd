@@ -103,7 +103,7 @@ sim = simulate_respiration(
     sigh_times_s=(25.0, 62.0), belt_clip_quantile=0.86, rsa_amp_bpm=3.5, seed=3,
 )
 ecg_r = respiration_from_ecg(sim["ecg"], sim["ecg_fs"])
-t_ecg = np.arange(len(ecg_r["wave"]), dtype=float) * (90.0 / len(ecg_r["wave"]))
+t_ecg = ecg_r["time_s"]
 rescued = fuse_waveforms(
     sim["time_s"], sim["ac_belt"], sim["belt_clip_mask"],
     {

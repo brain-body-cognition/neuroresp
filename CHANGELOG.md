@@ -2,7 +2,7 @@
 
 ## 0.2.0 (2026-12-06)
 
-- The waveform column is now `respiration` (previously `respiration_mm`), with explicit units for each signal. `summary.json` records `neuroresp_version`.
+- When migrating from 0.1.2 to 0.2.0, update CSV readers from `respiration_mm` to `respiration`, with explicit units for each signal. `summary.json` records `neuroresp_version`.
 - `clean_belt` defaults to `polarity_known="unknown"` when belt orientation is unspecified.
 - ECG-derived MEG respiration distinguishes observed ECG coverage (`observed`) from samples passing respiratory quality checks (`valid`). `time_s` and `fs_hz` expose the 4 Hz feature clock.
 - Interoperability tests use `phrenic>=0.2.0` from PyPI.

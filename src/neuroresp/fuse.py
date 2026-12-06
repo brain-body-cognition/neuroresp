@@ -195,30 +195,36 @@ def _best_lag_and_fit(
     finite_a = np.isfinite(y_aux)
     if finite_a.sum() < 8:
         return None
-    ta_f, ya_f = t_aux[finite_a], y_aux[finite_a]
-    in_span = (t_belt >= ta_f[0]) & (t_belt <= ta_f[-1])
-    fit_mask = clean_mask & in_span
-    if fit_mask.sum() < 12 or np.std(y_belt[fit_mask]) < 1e-9:
-        return None
-
     step_s = max(0.04, min(0.10, max_lag_s / 8.0)) if max_lag_s > 0.0 else 0.05
     grid = np.arange(-max_lag_s, max_lag_s + 1e-9, step_s) if max_lag_s > 0.0 else np.array([0.0])
-    yb = y_belt[fit_mask]
-    yb_c = yb - float(np.mean(yb))
-    yb_norm = float(np.linalg.norm(yb_c))
+
+    def aligned(lag):
+        # Interpolation requires two observed anchors, so internal gaps remain unavailable.
+        return np.interp(t_belt - lag, t_aux, y_aux, left=np.nan, right=np.nan)
 
     def _corr_at(lag: float) -> float:
-        ya = np.interp(t_belt[fit_mask] - lag, ta_f, ya_f)
-        ya_c = ya - float(np.mean(ya))
-        denom = yb_norm * float(np.linalg.norm(ya_c))
-        return float(np.dot(yb_c, ya_c) / denom) if denom > 1e-12 else 0.0
+        shifted = aligned(lag)
+        fit = clean_mask & np.isfinite(shifted)
+        if fit.sum() < 12:
+            return 0.0
+        ya = shifted[fit]
+        yb = y_belt[fit]
+        ya -= ya.mean()
+        yb -= yb.mean()
+        denom = np.linalg.norm(ya) * np.linalg.norm(yb)
+        return float(np.dot(ya, yb) / denom) if denom > 1e-12 else 0.0
 
     best_lag = float(grid[int(np.argmax([abs(_corr_at(float(L))) for L in grid]))])
     if max_lag_s > 0.0:
         fine = np.linspace(max(-max_lag_s, best_lag - step_s), min(max_lag_s, best_lag + step_s), 9)
         best_lag = float(fine[int(np.argmax([abs(_corr_at(float(L))) for L in fine]))])
 
-    y_shifted = np.interp(t_belt - best_lag, ta_f, ya_f)
+    y_shifted = aligned(best_lag)
+    in_span = np.isfinite(y_shifted)
+    fit_mask = clean_mask & in_span
+    if fit_mask.sum() < 12:
+        return None
+    yb = y_belt[fit_mask]
     ya_fit = y_shifted[fit_mask]
     var_a = float(np.var(ya_fit))
     if var_a < 1e-12:
@@ -408,8 +414,10 @@ def cli_run(argv=None):
     mri_path = args.mri / "breaths.tsv" if args.mri.is_dir() else args.mri
     from .io import check_output_collisions
     protected = [belt_path, mri_path]
-    for src_dir in (args.belt, args.mri):
-        if src_dir.is_dir():
+    if args.ecg:
+        protected.append(args.ecg)
+    for src_dir in (args.belt, args.mri, args.ecg):
+        if src_dir and src_dir.is_dir():
             protected.extend(src_dir / name for name in ("summary.json", "qc.png", "overlay_qc.png", "fused_breaths.tsv", "fused_respiration.csv"))
     planned = [args.out / "fused_breaths.tsv", args.out / "summary.json", args.out / "fused_respiration.csv"]
     if not args.no_plot:
@@ -424,6 +432,7 @@ def cli_run(argv=None):
     belt_window, belt_coverage = _recording_support(belt_path)
     mri_window, mri_coverage = _recording_support(mri_path)
     clip_fraction = None
+    sample_bad = None
     belt_sigh_censored = False
     if belt_path.name == "breaths.tsv":
         belt_summary_path = belt_path.with_name("summary.json")
@@ -463,41 +472,58 @@ def cli_run(argv=None):
     b_csv = args.belt / "respiration.csv" if args.belt.is_dir() else None
     m_csv = args.mri / "respiration.csv" if args.mri.is_dir() else None
     e_csv = (args.ecg / "respiration.csv" if args.ecg.is_dir() else args.ecg) if args.ecg else None
-    if b_csv and b_csv.is_file() and m_csv and m_csv.is_file():
+    have_waves = b_csv and b_csv.is_file() and m_csv and m_csv.is_file()
+    if have_waves:
         bt = pd.read_csv(b_csv)
         mt = pd.read_csv(m_csv)
-        if {"time_s", "respiration"}.issubset(bt) and {"time_s", "respiration"}.issubset(mt):
-            bad_w = np.zeros(len(bt), dtype=bool)
-            for flag_col in ("rail_clipped", "loose_belt"):
-                if flag_col in bt:
-                    bad_w |= bt[flag_col].to_numpy(bool)
-            if "observed_mask" in bt:
-                bad_w |= ~bt["observed_mask"].to_numpy(bool)
-            aux_dict = {"mri": (mt["time_s"].to_numpy(float), mt["respiration"].to_numpy(float))}
-            if e_csv and e_csv.is_file():
-                et = pd.read_csv(e_csv)
-                if {"time_s", "respiration"}.issubset(et):
-                    aux_dict["ecg"] = (et["time_s"].to_numpy(float), et["respiration"].to_numpy(float))
+        required = {"time_s", "respiration"}
+        have_waves = required.issubset(bt) and required.issubset(mt)
+    if e_csv and not have_waves:
+        raise ValueError("--ecg requires belt and MRI respiration.csv files with time_s and respiration")
+    if have_waves:
+        bad_w = np.zeros(len(bt), dtype=bool)
+        if sample_bad is not None:
+            index = np.rint((bt.time_s.to_numpy() - meta["StartTime"]) * meta["SamplingFrequency"]).astype(int)
+            covered = (index >= 0) & (index < len(sample_bad))
+            bad_w = ~covered
+            bad_w[covered] = sample_bad[index[covered]]
+        for flag_col in ("rail_clipped", "loose_belt"):
+            if flag_col in bt:
+                bad_w |= bt[flag_col].to_numpy(bool)
+        if "observed_mask" in bt:
+            bad_w |= ~bt["observed_mask"].to_numpy(bool)
+        aux_dict = {"mri": (mt["time_s"].to_numpy(float), mt["respiration"].to_numpy(float))}
+        if e_csv:
             try:
-                wf = fuse_waveforms(
-                    bt["time_s"].to_numpy(float), bt["respiration"].to_numpy(float), bad_w, aux_dict,
-                )
-                pd.DataFrame({
-                    "time_s": wf["time_s"],
-                    "respiration": wf["fused"],
-                    "respiration_sd": wf["fused_sd"],
-                    "p05": wf["fused_p05"],
-                    "p95": wf["fused_p95"],
-                    "belt_bad": wf["belt_bad_mask"].astype(int),
-                }).to_csv(args.out / "fused_respiration.csv", index=False)
-                summary["waveform_rescue"] = {
-                    "rescued_fraction": wf["rescued_fraction"],
-                    "aux_weights": wf["aux_weights"],
-                    "aux_corr": {k: (None if not np.isfinite(v) else float(v)) for k, v in wf["aux_corr"].items()},
-                    "aux_lags_s": {k: (None if not np.isfinite(v) else float(v)) for k, v in wf["aux_lags_s"].items()},
-                }
-            except ValueError:
-                pass
+                et = pd.read_csv(e_csv)
+                column = "respiration_z" if "respiration_z" in et else "respiration"
+                wave = et[column].to_numpy(float, copy=True)
+                for flag in ("valid", "observed_mask", "observed"):
+                    if flag in et:
+                        if not et[flag].isin([True, False]).all():
+                            raise ValueError(f"Invalid boolean mask in {flag}")
+                        wave[~et[flag].to_numpy(bool)] = np.nan
+                aux_dict["ecg"] = (et["time_s"].to_numpy(float), wave)
+            except (OSError, KeyError, ValueError) as exc:
+                raise ValueError(f"Cannot read --ecg waveform from {e_csv}: {exc}. "
+                                 "Expected time_s and respiration_z or respiration.") from exc
+        wf = fuse_waveforms(
+            bt["time_s"].to_numpy(float), bt["respiration"].to_numpy(float), bad_w, aux_dict,
+        )
+        pd.DataFrame({
+            "time_s": wf["time_s"],
+            "respiration": wf["fused"],
+            "respiration_sd": wf["fused_sd"],
+            "p05": wf["fused_p05"],
+            "p95": wf["fused_p95"],
+            "belt_bad": wf["belt_bad_mask"].astype(int),
+        }).to_csv(args.out / "fused_respiration.csv", index=False)
+        summary["waveform_rescue"] = {
+            "rescued_fraction": wf["rescued_fraction"],
+            "aux_weights": wf["aux_weights"],
+            "aux_corr": {k: (None if not np.isfinite(v) else float(v)) for k, v in wf["aux_corr"].items()},
+            "aux_lags_s": {k: (None if not np.isfinite(v) else float(v)) for k, v in wf["aux_lags_s"].items()},
+        }
 
     if "waveform_rescue" in summary or (summary["belt_share"] > 0 and summary["mri_share"] == 0):
         belt_meta = args.belt / "metadata.json" if args.belt.is_dir() else None
@@ -514,18 +540,14 @@ def cli_run(argv=None):
         from .report import save_comparison_figure, save_fuse_qc_figure
 
         save_fuse_qc_figure(fused, summary, args.out / "qc.png")
-        if b_csv and b_csv.is_file() and m_csv and m_csv.is_file():
-            bt = pd.read_csv(b_csv)
-            mt = pd.read_csv(m_csv)
-            if {"time_s", "respiration"}.issubset(bt) and {"time_s", "respiration"}.issubset(mt):
-                clip_m = bt["rail_clipped"].to_numpy(bool) if "rail_clipped" in bt else None
-                try:
-                    save_comparison_figure(
-                        mt["time_s"], mt["respiration"], bt["time_s"], bt["respiration"],
-                        args.out / "overlay_qc.png", primary_label="MRI", reference_label="Belt",
-                        highlight_mask=clip_m, highlight_label="Belt clipping",
-                        title="Belt vs MRI respiratory alignment",
-                    )
-                except ValueError:
-                    pass
+        if have_waves:
+            try:
+                save_comparison_figure(
+                    mt["time_s"], mt["respiration"], bt["time_s"], bt["respiration"],
+                    args.out / "overlay_qc.png", primary_label="MRI", reference_label="Belt",
+                    highlight_mask=bad_w, highlight_label="Clipped or unavailable belt",
+                    title="Belt vs MRI respiratory alignment",
+                )
+            except ValueError:
+                pass
     return 0
