@@ -4,12 +4,16 @@ from importlib import import_module
 
 from neuroresp.types import Acquisition, DenoiseDesign, ExtractionResult, RespSeries
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 _modules = {
     "denoise_fnirs": "fnirs",
     "respiration_from_fnirs": "fnirs",
     "load_snirf": "fnirs",
     "analyse_airflow": "airflow",
+    "respiration_from_ppg": "ppg",
+    "analyse_capnogram": "capno",
+    "estimate_capno_delay": "capno",
+    "build_etco2_confounds": "capno",
     "run_extraction": "backends",
     "process_extraction": "signal",
     "build_design": "denoise",
@@ -51,13 +55,16 @@ __all__ = [
     "__version__",
     "aggregate_cohort",
     "analyse_airflow",
+    "analyse_capnogram",
     "build_design",
+    "build_etco2_confounds",
     "chpi_resp_qc",
     "clean_belt",
     "decensor",
     "denoise_nifti",
     "discover_bids_runs",
     "displacement_to_ppb",
+    "estimate_capno_delay",
     "extract_from_raw",
     "field_energy_share",
     "framewise_displacement",
@@ -70,6 +77,7 @@ __all__ = [
     "respiration_from_chpi",
     "respiration_from_ecg",
     "respiration_from_hlc",
+    "respiration_from_ppg",
     "respiratory_gains",
     "run_extraction",
     "segment_belt_states",

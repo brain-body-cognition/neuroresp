@@ -901,7 +901,7 @@ wheels = [
 
 [[package]]
 name = "neuroresp"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },
@@ -936,7 +936,7 @@ requires-dist = [
     { name = "nibabel", specifier = ">=5.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pandas", specifier = ">=2.0" },
-    { name = "phrenic", marker = "extra == 'dev'", specifier = ">=0.3.0" },
+    { name = "phrenic", marker = "extra == 'dev'", specifier = ">=0.4.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
     { name = "scipy", specifier = ">=1.11" },
@@ -1206,7 +1206,7 @@ wheels = [
 
 [[package]]
 name = "phrenic"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "matplotlib" },
@@ -1216,9 +1216,9 @@ dependencies = [
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/af/27/8b958d37742825595da23830346749b9357e1d93997a2f7bf66c57e19e54/phrenic-0.3.0.tar.gz", hash = "sha256:0d636bbee175a379bd445f78e359d5917ee605acc7b2e60b379bb3a8e9c84cac", size = 78866, upload-time = "2026-12-06T11:29:17.984Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/18/a5/5102a3da51b26d846dacd18e694249de4b2756e6c9435d423feb987810fc/phrenic-0.4.0.tar.gz", hash = "sha256:9ad418335570bbdc7cf8d32a7f577a9d9f691c4d51bbb5cc72cc19ba0839626b", size = 84616, upload-time = "2026-12-06T15:17:32.478Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4b/4c/d86405ce01adaf1f4319ee5485d26a06f0e975017bcc6c0c3a570ac1eeb8/phrenic-0.3.0-py3-none-any.whl", hash = "sha256:9473811da11bfc06ca2a7b721d80abd4258c5a3d441920e8c2936e2784a65dfd", size = 66270, upload-time = "2026-12-06T11:29:16.699Z" },
+    { url = "https://files.pythonhosted.org/packages/00/c8/fcb5a27a4d5cf91776023a259f5750c9f020e5245ae355decb6887a771f9/phrenic-0.4.0-py3-none-any.whl", hash = "sha256:efabfff8ce8e164cffb40d8eff6de2defc2e6bcd29a93ffa5f7680361fc7903f", size = 69764, upload-time = "2026-12-06T15:17:31.109Z" },
 ]
 
 [[package]]

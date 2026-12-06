@@ -34,8 +34,8 @@
 
 `neuroresp` is a Python toolkit for recovering, cleaning, and denoising human breathing in neuroimaging and physiology studies.
 
-- **Measure breathing from peripheral sensors:** Clean pneumatic and dual-band RIP belts (with clipping and loose-strap detection and optional four-state chest-wall segmentation), and extract breath timing, relative pauses, motor shape, and calibrated ventilation from spirometers and nasal cannulas.
-- **Recover breathing from brain scans when belts are missing or clipped:** Extract breathing directly from raw multiband or single-band fMRI slices, fast-TR motion logs, continuous-wave fNIRS caps, chest ECG in MEG/EEG, and continuous MEG head-position coils, or bridge clipped belt stretches with fMRI breaths from the same scan.
+- **Measure breathing from peripheral sensors:** Clean pneumatic and dual-band RIP belts (with clipping and loose-strap detection and optional four-state chest-wall segmentation), extract breath timing, relative pauses, motor shape, and calibrated ventilation from spirometers and nasal cannulas, and measure breath-resolved end-tidal CO₂ and Phase III plateau slopes from capnograms.
+- **Recover breathing from brain scans and pulse sensors when belts are missing or clipped:** Extract breathing directly from raw multiband or single-band fMRI slices, fast-TR motion logs, continuous-wave fNIRS caps, finger or scanner pulse oximetry (PPG), chest ECG in MEG/EEG, and continuous MEG head-position coils, or bridge clipped belt stretches with fMRI breaths from the same scan.
 - **Remove respiratory artefacts from fMRI and fNIRS:** Build fast phase and slow vascular nuisance regressors for `fMRIPrep`, `nilearn`, and post-`tedana` multi-echo pipelines, clean residual fast breathing after short-separation regression in fNIRS, and strip respiratory field shifts from framewise displacement before volume censoring.
 
 Every method relies on signal physics with no training data, writing breath tables, BIDS-style physiology streams, and visual quality reports in one shared format.
@@ -52,6 +52,8 @@ Every method relies on signal physics with no training data, writing breath tabl
 - **Belt QC, chest-wall states, and direct airflow (`belt`, `airflow`):** Routine belt pipelines often bridge dropouts and clipped sighs, distorting multi-run samples (Power et al., 2020). `neuroresp` separates rail clipping from loose straps, withholds sigh rates when clipping occurs, adds four-state chest-wall segmentation and dual-band RIP summing for DC belts, and defines airflow pauses relative to each breath's peak flow.
 - **ECG and head-coil breathing in MEG and EEG (`meg`):** Heart-rate estimators lose accuracy as respiratory sinus arrhythmia fades with age. `neuroresp` combines heartbeat QRS shape (Moody et al., 1985) with whitened spectral fusion, a physical modulation check, and RSA sign orientation (Yasuma & Hayano, 2004) to keep belt-level rate accuracy in older adults. It also recovers breathing from Elekta `cHPI` and CTF `HLC` head-position coils.
 - **Zero-training fNIRS optical extraction and post-SSR cleanup (`fnirs`):** Direct respiratory-band fNIRS haemoglobin traces are often swamped by ~0.10 Hz Mayer blood-pressure waves. `neuroresp` extracts the ~1.2 Hz cardiac pulse as a head-mounted PPG across SCI-screened optodes, combines pulse amplitude, beat-interval RSA, and direct optical cues in a whitened consensus spectrum (with approximate RSA sign orientation), and projects fast optical phase harmonics orthogonal to short-channel PCs to fix montage-dependent fast HbR injection without attenuating cortical task responses.
+- **Gated peripheral pulse oximetry (`ppg`):** Extracts breathing rate and cycle phase from beat-to-beat pulse amplitude and midpoint negative RR intervals while enforcing physical sampling and spectral modulation gates so unmodulated pulse trains fail cleanly instead of returning noise. Validated across five HARP cohorts (0.53 bpm median absolute rate error, 78% within 2 bpm) with explicit limits on slow breath-depth tracking (slow RV r = 0.12).
+- **Breath-resolved capnography and end-tidal CO₂ (`capno`):** Segments expired CO₂ cycles across rest and hypercapnic gas challenges, converts `%` CO₂ to mmHg, fits late-expiratory Phase III plateau slopes, estimates gas transport delay against simultaneous flow or belts, flags candidate breath holds, and builds lagged end-tidal CO₂ confound matrices.
 
 ## Commands
 
@@ -66,6 +68,8 @@ Choose the command that matches your recording (each workflow is also available 
 | **Respiratory belt or dual-band RIP** | [neuroresp belt](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#hardware-belts) | Flags clipping and loose straps, sums paired RIP bands, and optionally segments four chest-wall states |
 | **Spirometer, pneumotachograph, or nasal cannula** | [neuroresp airflow](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#measure-direct-airway-flow) | Extracts breath landmarks, relative pauses, motor shape, and calibrated ventilation |
 | **Clipped belt + fMRI (+ optional ECG)** | [neuroresp fuse](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#hybrid-belt-and-mri-cycle-fusion) | Bridges clipped belt cycles and repairs clipped belt waveforms with MRI B0 and optional ECG |
+| **Peripheral pulse oximeter / PPG** | [neuroresp ppg](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#recover-breathing-from-peripheral-ppg) | Recovers breathing rate and cycle phase from pulse amplitude and RSA with modulation QC |
+| **Capnogram / expired CO₂** | [neuroresp capno](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#measure-end-tidal-co2-and-capnography) | Extracts breath-by-breath EtCO₂, Phase III plateau slopes, gas-delay estimates, and EtCO₂ confounds |
 | **MEG or EEG with ECG or head coils (Elekta cHPI, CTF HLC)** | [neuroresp meg](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#recover-breathing-from-meg-and-eeg) | Recovers breathing from QRS morphology, RSA, and continuous head-coil motion |
 | **Full BIDS study** | [neuroresp batch](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#batch-processing-and-slurm-arrays) | Discovers runs, executes locally or on Slurm, and builds cohort QC tables and plots |
 
@@ -164,6 +168,25 @@ See [Hybrid belt and MRI cycle fusion](https://github.com/brain-body-cognition/n
 
 ---
 
+## Peripheral PPG and breath-resolved capnography (`neuroresp ppg`, `neuroresp capno`)
+
+When a study records a scanner pulse oximeter or nasal capnograph alongside neuroimaging, `neuroresp` handles both directly into the same breath table and BIDS-physio format:
+
+- **`neuroresp ppg`** recovers breathing rate and cycle phase from beat-to-beat pulse amplitude and midpoint negative RR intervals (`>= 5 Hz`, at least 24 s), rejecting unmodulated pulse traces through physical curvature, sampling, and spectral noise floors. Across 226 paired HARP recordings (five cohorts), 169 passed QC with 0.53 breaths/min median absolute rate error (78% within 2 bpm, breath F1 0.76, PLV 0.72); slow respiratory variation tracked references weakly (median r = 0.12), so use PPG for breathing rate and phase rather than breath depth.
+- **`neuroresp capno`** extracts breath-by-breath end-tidal CO₂ (converting `%` CO₂ to mmHg at configurable barometric pressure, or keeping `a.u.` for uncalibrated channels), late-expiratory Phase III plateau slopes, elevated inspired-CO₂ flags, and >= 4 s near-zero candidate hold masks, alongside an interpolated `etco2.csv` trace and `estimate_capno_delay` / `build_etco2_confounds` helpers in Python. Across 1,028 recordings (634,007 cycles), CapnoBase achieved 0.988 inspiratory-onset F1, 0.027 bpm rate MAE, and 0.11 mmHg EtCO₂ MAE, while `ds005418` gas-challenge runs matched mask flow at 0.92 s lag (r = 0.82).
+
+```sh
+# Recover breathing rate and phase from a BIDS pulse oximeter or CSV PPG
+neuroresp ppg sub-01_task-rest_physio.tsv.gz --out derivatives/neuroresp/sub-01/ppg
+
+# Extract breath-resolved EtCO2, Phase III slopes, and delay-corrected timing from a capnogram
+neuroresp capno sub-01_task-rest_desc-gas_physio.tsv.gz --delay-s 1.5 --out derivatives/neuroresp/sub-01/capno
+```
+
+See [Breathing from peripheral PPG](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md#breathing-from-peripheral-ppg), [Breath-resolved capnography](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md#breath-resolved-capnography-and-end-tidal-co2), [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md#peripheral-ppg-across-five-harp-cohorts), and [Usage](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#recover-breathing-from-peripheral-ppg).
+
+---
+
 ## Recover breathing in MEG and EEG (`neuroresp meg`)
 
 Most MEG and EEG studies record chest ECG without a breathing belt. Heart-rate variability estimators weaken with age, whereas chest expansion keeps tilting the heart relative to the electrodes on every beat (Moody et al., 1985). `neuroresp meg` recovers breathing from beat-by-beat QRS amplitude and area, strips slow vasomotor drift, leaves beat dropouts as gaps, and combines morphology with respiratory sinus arrhythmia (RSA; Yasuma & Hayano, 2004) for rate and approximate inspiratory sign. Built-in checks reject unmodulated ECG traces and flag runs where breathing rate shifts substantially mid-recording.
@@ -254,7 +277,7 @@ Computational work was supported by the Viper and Vardent high-performance compu
 - Schumann, A., & Bär, K.-J. (2022). Autonomic aging: A dataset to quantify changes of cardiovascular autonomic function during healthy aging. *Scientific Data*. https://doi.org/10.1038/s41597-022-01202-y
 - Van Essen, D. C., Smith, S. M., Barch, D. M., et al. (2013). The WU-Minn Human Connectome Project: An overview. *NeuroImage*. https://doi.org/10.1016/j.neuroimage.2013.05.041 *(Data were provided in part by the Human Connectome Project, WU-Minn Consortium, Principal Investigators David Van Essen and Kamil Ugurbil, 1U54MH091657, funded by the 16 NIH Institutes and Centers supporting the NIH Blueprint for Neuroscience Research and by the McDonnell Center for Systems Neuroscience at Washington University.)*
 - Wakeman, D. G., & Henson, R. N. (2015). A multi-subject, multi-modal human neuroimaging dataset. *Scientific Data*. https://doi.org/10.1038/sdata.2015.1
-- Additional OpenNeuro multi-echo, cortico-spinal, MEG, and fNIRS recordings (`ds004662`, `ds006926`, `ds008861`, `ds005883`, `ds004514`), cross-device fNIRS cohorts (MULPA, von Lühmann Dataset I, DOMRIBrain, Adib et al.), and calibrated spirometry/RIP recordings used for airflow, belt-state, and optical benchmarks (see [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md)).
+- Additional OpenNeuro multi-echo, cortico-spinal, gas-challenge, sleep, MEG, and fNIRS recordings (`ds004662`, `ds006926`, `ds008861`, `ds005883`, `ds004514`, `ds005418`, `ds003192`, `ds005555` BOAS), cross-device fNIRS and physiological cohorts (MULPA, von Lühmann Dataset I, DOMRIBrain, Adib et al., CapnoBase, BIDMC, VitalDB), and calibrated spirometry/RIP recordings used for airflow, belt-state, PPG, capnography, and optical benchmarks (see [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md)).
 
 ## Citation & License
 

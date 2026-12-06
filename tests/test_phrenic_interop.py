@@ -8,7 +8,15 @@ import pytest
 from phrenic import replay_sensor_array, simulate_respiration, simulate_sensors_from_flow
 from phrenic.cli import main as phrenic_main
 
-from neuroresp import analyse_airflow, clean_belt, respiration_from_ecg
+from neuroresp import (
+    analyse_airflow,
+    analyse_capnogram,
+    build_etco2_confounds,
+    clean_belt,
+    estimate_capno_delay,
+    respiration_from_ecg,
+    respiration_from_ppg,
+)
 from neuroresp.cli import main
 
 
@@ -180,3 +188,81 @@ def test_fnirs_roundtrip_and_denoise_from_phrenic():
     hb = beer_lambert(od_long, np.array([760.0, 850.0]), np.array([35.0]), 6.0)[:, 0, :]
     np.testing.assert_allclose(hb[:, 0], clean_sim["fnirs_long_hbo_um"], atol=1e-10)
     np.testing.assert_allclose(hb[:, 1], clean_sim["fnirs_long_hbr_um"], atol=1e-10)
+
+
+@pytest.mark.parametrize("rate", [12, 15, 18])
+def test_phrenic_mayer_roundtrip(rate):
+    from phrenic import Hardware, Physiology, Protocol, simulate
+
+    sim = simulate(
+        Physiology(rate_bpm=rate, rate_sd_bpm=0.4, mayer_amp_bpm=4.0),
+        Protocol(duration_s=120, fs=100),
+        Hardware(sensors=("ppg",)),
+        seed=42,
+    )
+    # Add a fixed-frequency vascular baseline oscillation on top of phrenic's
+    # stochastic Mayer component in both beat timing and peripheral perfusion.
+    x = sim["ppg"] + 0.5 * np.cos(2 * np.pi * 0.10 * sim["time_s"])
+    resp, breaths, summary = respiration_from_ppg(x, sim["fs"])
+    truth = sim["truth"]
+    actual = np.median(60 / truth.duration_s)
+    assert abs(summary["f_resp_hz"] * 60 - actual) < 1
+    assert abs(summary["cycle_rate_median_bpm"] - actual) < 1.1
+    assert len(breaths) == pytest.approx(len(truth), abs=3)
+    assert summary["polarity_known"] == "approximate"
+    assert 0.2 <= summary["polarity_confidence"] <= 1
+    assert set(summary["cues"]) == {"rsa", "amplitude"}
+    # Positive respiratory peaks should fall near end inspiration.
+    near = np.min(abs(resp.time_s[resp.peaks_idx, None] - truth.insp_end_s.to_numpy()), axis=1)
+    assert np.median(near) < 0.8
+
+
+def test_phrenic_phase_three_round_trip():
+    slope = []
+    for preset in ("quiet_rest", "mild_bronchoconstriction"):
+        sim = simulate_respiration(duration_s=90, fs=50, preset=preset, noise_level=0, seed=5)
+        result = analyse_capnogram(sim["capnogram_mmhg"], 50)
+        s = result["summary"]
+        assert 18 <= s["n_breaths"] <= 22
+        # Compare against expiratory peaks on Phrenic's known breath and tubing clock.
+        time = sim["time_s"] - sim["params"]["capno_delay_s"]
+        peaks = [
+            sim["capnogram_mmhg"][(time >= breath.exp_start_s) & (time < breath.end_s)].max()
+            for breath in sim["truth"].itertuples() if breath.end_s <= time[-1]
+        ]
+        assert s["etco2_median_mmhg"] == pytest.approx(np.median(peaks), abs=0.5)
+        assert 35 < s["etco2_median_mmhg"] < 44
+
+        # Volume times fall inside the recording at both requested lags.
+        target = np.arange(5., 85., 1.)
+        design = build_etco2_confounds(result, target, lags_s=(0., 2.))
+        assert list(design) == [
+            "etco2_lag_0.0s", "etco2_lag_0.0s_derivative",
+            "etco2_lag_2.0s", "etco2_lag_2.0s_derivative",
+        ]
+        np.testing.assert_allclose(design.iloc[2:, 2:], design.iloc[:-2, :2])
+        assert np.isfinite(design).all().all()
+        times = result["breaths"].etco2_time_s.to_numpy()
+        peaks_mmhg = result["breaths"].etco2_mmhg.to_numpy()
+        np.testing.assert_allclose(design.iloc[:, 0], np.interp(target, times, peaks_mmhg))
+        # Between consecutive measured peaks the linear envelope has a known slope.
+        midpoints = (times[:-1] + times[1:]) / 2
+        mid_design = build_etco2_confounds(result, midpoints)
+        np.testing.assert_allclose(mid_design.iloc[:, 1], np.diff(peaks_mmhg) / np.diff(times),
+                                   atol=1e-10)
+        assert abs(s["rate_median_bpm"] - 14) < 1
+        slope.append(s["phase3_slope_median_mmhg_s"])
+    assert abs(slope[0]) < 0.5
+    assert slope[1] > slope[0] + 0.6
+
+
+def test_phrenic_known_increment_in_transport_delay():
+    estimates = []
+    for delay in (0.0, 2.0):
+        sim = simulate_respiration(
+            duration_s=100, fs=40, preset="quiet_rest", noise_level=0, seed=4, capno_delay_s=delay
+        )
+        estimates.append(
+            estimate_capno_delay(sim["capnogram_mmhg"], sim["flow_l_s"], 40, max_delay_s=4)
+        )
+    assert estimates[1] - estimates[0] == pytest.approx(2.0, abs=0.08)

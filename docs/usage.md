@@ -1,6 +1,6 @@
 # Usage
 
-`neuroresp` provides nine CLI subcommands (`extract`, `denoise`, `fnirs`, `belt`, `airflow`, `motion`, `fuse`, `meg`, and `batch`) together with Python functions for scripts and cluster jobs. See [Outputs and Quality Control](outputs.md) for column definitions, [Scientific Approach](approach.md) for the underlying models, and the sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) for mechanistic multi-sensor simulation (`phrenic` outputs plug straight into `neuroresp airflow`, `neuroresp belt`, `neuroresp meg`, and `neuroresp fnirs`).
+`neuroresp` provides eleven CLI subcommands (`extract`, `denoise`, `fnirs`, `ppg`, `capno`, `belt`, `airflow`, `motion`, `fuse`, `meg`, and `batch`) together with Python functions for scripts and cluster jobs. See [Outputs and Quality Control](outputs.md) for column definitions, [Scientific Approach](approach.md) for the underlying models, and the sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) for mechanistic multi-sensor simulation (`phrenic` outputs plug straight into `neuroresp airflow`, `neuroresp belt`, `neuroresp capno`, `neuroresp ppg`, `neuroresp meg`, and `neuroresp fnirs`).
 
 ---
 
@@ -179,6 +179,93 @@ rescued = fuse_waveforms(
     {"mri": (mri_time_s, mri_pe_mm), "ecg": (ecg_time_s, ecg_wave)},
 )
 ```
+
+---
+
+## Recover breathing from peripheral PPG
+
+`neuroresp ppg` estimates breathing rate and cycle phase from a peripheral pulse oximeter or photoplethysmograph (PPG) sampled at 5 Hz or faster, with at least 24 seconds of continuous pulse data. For BIDS physiology files with a JSON sidecar, it auto-detects a unique column named `cardiac`, `pulse`, `ppg`, `pleth`, or `photoplethysmograph` (case-insensitive) and inherits `SamplingFrequency` and `StartTime`. For delimited CSV or TSV files, pass `--fs` and pick the pulse channel with `--column` when multiple columns are present.
+
+```sh
+# BIDS physio file (auto-detects the pulse column from the sidecar)
+neuroresp ppg sub-01_task-rest_physio.tsv.gz --out derivatives/neuroresp/sub-01/ppg
+
+# Plain CSV recording with explicit sampling rate and column
+neuroresp ppg pulse.csv --fs 50 --column pleth --out derivatives/neuroresp/sub-01/ppg
+```
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `--out PATH` | Required | Separate output directory (existing outputs are never overwritten) |
+| `--column COL` | Auto-detect | Pulse column name or zero-based index |
+| `--fs FLOAT` | Sidecar | Sampling rate in Hz for a delimited CSV or TSV recording |
+| `--no-plot` | `False` | Skip saving the four-panel `qc.png` report |
+
+The extractor checks cardiac spectral prominence and tests both pulse amplitude and midpoint negative RR intervals against physical curvature, sampling, and spectral noise floors before returning an estimate. Recordings without measurable respiratory modulation raise an error rather than returning a fabricated waveform. Missing samples and sustained flat rail holds (2 s or longer) split the recording into separate spans. Because peripheral PPG tracks slow respiratory variation weakly (median r = 0.12 across five HARP cohorts), use PPG for breathing rate and within-cycle phase (or fast RETROICOR with `--slow none` in `neuroresp denoise`), not for breath depth.
+
+In Python, call `respiration_from_ppg()` directly on a 1D pulse array:
+
+```python
+from neuroresp import respiration_from_ppg
+
+resp, breaths, summary = respiration_from_ppg(
+    pulse_signal,
+    fs_hz=50.0,
+    start_time_s=0.0,
+    band_hz=(0.10, 0.50),
+    output_fs=4.0,
+    orient_polarity=True,
+)
+```
+
+Pass `orient_polarity=False` to skip approximate RSA sign orientation, or adjust `band_hz` (within `(0, 0.60]` Hz and below half the output sampling rate) when studying slower or faster breathing within the cardiac Nyquist bound (`0.45 * heart_rate`).
+
+---
+
+## Measure end-tidal CO2 and capnography
+
+`neuroresp capno` segments breath-by-breath expired CO₂ cycles, computes end-tidal CO₂ (`etco2`) and late-expiratory Phase III plateau slopes, flags elevated inspired CO₂ and candidate breath holds (4 s or longer near zero), and writes an interpolated `etco2.csv` trace alongside `respiration.csv`, `breaths.tsv`, `summary.json`, and BIDS physio outputs.
+
+For BIDS physio inputs, `neuroresp capno` reads `SamplingFrequency`, `StartTime`, `Columns`, and native channel `Units` from the JSON sidecar and auto-detects a unique column containing `co2`, `capno`, or `carbon_dioxide`. Under `--units auto`, values in `%` CO₂ (from sidecar units or when the 95th percentile is at most 12) convert to mmHg using `--barometric-mmhg` (default 760 mmHg). Pass `--units a.u.` for uncalibrated recordings to preserve native amplitudes and leave mmHg summaries empty.
+
+```sh
+# BIDS capnogram with known 1.5 s sampling-line transport delay
+neuroresp capno sub-01_task-rest_desc-gas_physio.tsv.gz +  --delay-s 1.5 +  --out derivatives/neuroresp/sub-01/capno
+
+# Plain CSV in percent CO2 at local barometric pressure
+neuroresp capno gas.csv --fs 40 --column co2 --units % --barometric-mmhg 752 +  --out derivatives/neuroresp/sub-01/capno
+```
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `--out PATH` | Required | Separate output directory (existing outputs are never overwritten) |
+| `--sidecar PATH` | Auto-detect | Explicit JSON sidecar with sampling rate, columns, and units |
+| `--column COL` | Auto-detect | Gas column name or zero-based index |
+| `--fs FLOAT` | Sidecar | Sampling rate in Hz (overrides sidecar) |
+| `--units {auto,%,mmHg,a.u.}` | `auto` | Input units; `%` converts to mmHg, `a.u.` keeps native scale |
+| `--delay-s FLOAT` | `0.0` | Positive gas transport delay in seconds subtracted from output timestamps |
+| `--barometric-mmhg FLOAT` | `760.0` | Barometric pressure in mmHg for `%` CO₂ conversion |
+| `--no-plot` | `False` | Skip saving `qc.png` |
+
+In Python, estimate the effective positive gas lag against a simultaneous inspiration-positive flow or belt trace with `estimate_capno_delay()`, analyse the capnogram with `analyse_capnogram()`, and sample lagged end-tidal CO₂ confounds (with first derivatives in native units/s) onto an fMRI or fNIRS volume clock with `build_etco2_confounds()`:
+
+```python
+import numpy as np
+from neuroresp import analyse_capnogram, build_etco2_confounds, estimate_capno_delay
+
+# Estimate effective gas lag against simultaneous airflow (use reference_kind="belt" for a belt)
+lag_s = estimate_capno_delay(co2_pct, flow_l_s, fs_hz=40.0, max_delay_s=15.0, reference_kind="flow")
+delay_s = 0.0 if np.isnan(lag_s) else lag_s
+
+result = analyse_capnogram(co2_pct, fs_hz=40.0, units="%", barometric_mmhg=760.0, delay_s=delay_s)
+breaths = result["breaths"]
+
+# Build lagged EtCO2 confounds on an fMRI volume grid (TR = 1.8 s, 200 volumes)
+volume_times_s = (np.arange(200) + 0.5) * 1.8
+etco2_confounds = build_etco2_confounds(result, volume_times_s, lags_s=(0.0, 4.0, 8.0), include_derivative=True)
+```
+
+Limit `max_delay_s` using known tubing geometry when breathing is very regular, because regular pacing can introduce cycle aliases. Keep in mind that `estimate_capno_delay()` measures effective lag (tubing transit, airway washout, sensor response, and reference phase combined), not standalone tubing delay.
 
 ---
 

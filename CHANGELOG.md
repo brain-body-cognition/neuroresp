@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (2026-12-06)
+
+- **Peripheral pulse oximetry extraction (`ppg`):** Added `neuroresp ppg` and Python API `respiration_from_ppg`. Recovers breathing rate and within-cycle phase from beat-to-beat pulse amplitude and midpoint negative RR intervals on a 4 Hz clock, enforces physical curvature, sampling, and spectral modulation gates (raising an error on unmodulated or flat traces rather than fabricating a rhythm), splits at missing samples and >= 2 s rail holds, and assigns approximate RSA sign only when both cues pass. Across 226 paired HARP recordings from five cohorts, 169 passed QC with 0.53 breaths/min median absolute rate error, 78% within 2 breaths/min, median breath F1 0.76, and PLV 0.72; slow respiratory variation tracked references weakly (median r = 0.12), so PPG supports rate and phase rather than breath depth.
+- **Breath-resolved capnography and end-tidal CO2 (`capno`):** Added `neuroresp capno` alongside Python APIs `analyse_capnogram`, `estimate_capno_delay`, and `build_etco2_confounds`. Converts `%` CO2 to mmHg at configurable barometric pressure (default 760 mmHg) or preserves uncalibrated native units (`a.u.`), fits late-expiratory Phase III plateau slopes, flags elevated inspired CO2 and >= 4 s near-zero candidate holds, applies optional gas transport delay correction (`--delay-s`), and exports an interpolated `etco2.csv` trace plus lagged end-tidal confound matrices. Evaluated across 1,028 recordings (634,007 cycles), achieving 0.988 inspiratory-onset F1, 0.027 breaths/min rate MAE, and 0.11 mmHg EtCO2 peak MAE on CapnoBase.
+- **Documented ECG-less scalp EEG boundary:** Evaluated bipolar, ICA, and QRS-band envelope PCA scalp projections across 149 held-out windows in five HARP cohorts and excluded scalp-only EEG from `neuroresp meg` (6.4 to 7.0+ breaths/min error on sleep and task cohorts, 4.87 to 8.99 bpm overall, losing to a fixed 15 bpm guess in every belt cohort). Added explicit guidance in `docs/faq.md` and `docs/comparisons.md`.
+- **Documentation:** Updated `README.md` and MkDocs guides (`index`, `usage`, `outputs`, `approach`, `comparisons`, and `faq`) with `ppg` and `capno` workflows, empirical HARP benchmarks, and honest modality limits.
+
 ## 0.3.0 (2026-12-06)
 
 - **Zero-training fNIRS optical extraction and denoising (`fnirs`):** Added `neuroresp fnirs extract` and `neuroresp fnirs denoise` alongside Python APIs `load_snirf`, `respiration_from_fnirs`, and `denoise_fnirs`, with optional SNIRF support via `pip install "neuroresp[fnirs]"` (`h5py>=3.10`).

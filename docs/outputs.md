@@ -27,7 +27,7 @@ sub-01/rest/
 | `respiration.csv` | For denoise-compatible trackers, the uniform-grid waveform, Glover phase, `rv_amp`, `rvt`, and quality masks. Pass this file directly to `neuroresp denoise`. |
 | `*_physio.tsv.gz` + `.json` | Headerless BIDS-style physiology stream and sidecar with sampling rate, start time, columns, units, and polarity convention. |
 
-Every standalone CLI command records `neuroresp_version` and waveform `units` in `summary.json` (`mm` for MRI and motion tracking, `L` for calibrated airflow volume proxies, native sidecar units when supplied for belts, and `a.u.` otherwise), with matching `units` in `metadata.json` when written.
+Every standalone CLI command records `neuroresp_version` and waveform `units` in `summary.json` (`mm` for MRI and motion tracking, `L` for calibrated airflow volume proxies, `mmHg` for calibrated capnograms, native sidecar units when supplied for belts, and `a.u.` otherwise), with matching `units` in `metadata.json` when written.
 
 Every gap, loose-strap interval, or sensor switch starts a new `segment`. Lagged variability metrics (`duration_rmssd_s`, `innov_sd_ar1_s`, `amp_lsd`) and spectral shares are always computed inside uninterrupted segments from a single sensor.
 
@@ -44,6 +44,8 @@ Each run records an overall `status` of `pass`, `warn`, or `fail`, along with de
 | **ECG (`meg`)** | Physical modulation above quantisation noise, RSA polarity confidence, and rate shifts | Unmodulated ECG traces fail QC and have phase invalidated. Sustained rate shifts of at least 6 bpm and a 1.5x ratio set `rate_nonstationary`. |
 | **MEG head coils (`meg --source chpi`)** | Active carrier or fiducial geometry preflight, quiet coverage, and head fidgets | Coverage below 75% warns and below 25% fails. |
 | **fNIRS (`fnirs`)** | Intensity CV, cardiac SCI, head-PPG pulse resolution, sampling rate, and RSA polarity confidence | Pairs need positive finite intensity with CV < 0.25 and cardiac SCI >= 0.70 (default) for head-PPG. Native rates below 5 Hz set `low_sampling_rate_warning`. RSA polarity margin >= 0.20 sets `approximate`, otherwise `ambiguous` or `false`. |
+| **Peripheral PPG (`ppg`)** | Cardiac spectral prominence, beat-modulation noise floors, flat rail holds, and RSA polarity confidence | Requires >= 5 Hz, >= 24 s spans with >= 20 beats, cardiac peak >= 4x background, and pulse amplitude or RR modulation above physical curvature, sampling, and spectral floors (raises an error if no span passes). Splits at >= 2 s flat holds. RSA polarity margin >= 0.20 with both cues supported sets `approximate`, otherwise `ambiguous` or `false`. |
+| **Capnography (`capno`)** | Expiratory lobe height, inspired CO₂ baseline, candidate holds, and missing intervals | Segments complete downstroke-to-downstroke cycles above an adaptive local threshold. Flags `elevated_inspired_co2` when calibrated inspired baseline exceeds 15% of EtCO₂, and marks >= 4 s near-zero intervals in `stillness_mask` and `contains_hold`. |
 
 ---
 
@@ -135,6 +137,36 @@ Standalone head-coil cycles set `polarity_known: false`, changing to `approximat
 - **`hbo_clean.tsv.gz` and `hbr_clean.tsv.gz`:** Cleaned long-channel HbO and HbR concentration tables in `uM` (preserving channel means), with columns named `S{source}_D{detector}` across finite long-channel pairs.
 - **`confounds.tsv`:** Fitted design matrix containing joint short-channel PCs (`short_pc1` to `short_pcK`), orthogonalised fast optical respiratory harmonics (`resp_sin1`, `resp_cos1`, `resp_sin2`, `resp_cos2`), and opt-in slow RV-RRF columns when `--include-slow-rv` is passed.
 - **`summary.json`:** Records `neuroresp_version`, `units` (`"uM"`), `n_short_pcs`, `n_harmonics`, `edge_s`, `include_slow_rv`, `excluded_nonfinite_pairs`, and overall `hbo_variance_fraction_removed` and `hbr_variance_fraction_removed`.
+
+### Peripheral PPG (`neuroresp ppg`)
+
+Writes `respiration.csv`, `breaths.tsv` (`source: "ppg"`), `summary.json`, `metadata.json`, `*_desc-ppg_physio.tsv.gz`, `*_desc-ppg_physio.json`, and `qc.png` (unless `--no-plot` is passed) on a 4 Hz output clock (configurable in Python via `output_fs`). The BIDS physiology stream stores `respiratory`, `phase_rad`, `rv_amp`, `rvt`, and `observed` with `units: "a.u."` and `PolarityKnown` in the sidecar. Existing output files and input collisions are rejected.
+
+| `summary.json` / `qc` field | Meaning |
+| :--- | :--- |
+| `fs_hz`, `pulse_quality_ok` | Native pulse sampling rate in Hz and confirmation that at least one span passed the cardiac and modulation gates |
+| `coverage_frac` | Fraction of the output clock covered by usable pulse spans (gaps and >= 2 s flat holds are excluded) |
+| `heart_rate_bpm`, `f_resp_hz` | Coverage-weighted mean heart rate (beats/min) and consensus breathing frequency (Hz) |
+| `cues` | Modulation cues passing noise floors across spans (`amplitude`, `rsa`, or both) |
+| `band_hz` | Configured respiratory search band in Hz (capped below `0.45 * heart_rate` inside each span) |
+| `polarity_known`, `polarity_confidence` | `"approximate"` when both cues pass and RSA sign margin >= 0.20, `"ambiguous"` when below 0.20 or single-cue RSA or inconsistent across spans, and `"false"` when disabled or amplitude-only |
+
+### Capnography (`neuroresp capno`)
+
+Writes `respiration.csv` (including an `etco2_interp_mmhg` or `etco2_interp_au` column), `breaths.tsv`, `etco2.csv` (`time_s` plus the interpolated end-tidal column), `summary.json`, `metadata.json`, `*_desc-capno_physio.tsv.gz`, `*_desc-capno_physio.json` (including `DelayCorrectionSeconds`), and `qc.png` (unless `--no-plot` is passed). The `qc.png` figure plots raw CO₂ with end-tidal peaks, the interpolated EtCO₂ envelope, piecewise cycle phase, and per-breath Phase III slope.
+
+The `respiration` column stores inverted smoothed CO₂ so inhalation rises positively (`polarity_known: "true"`), keeping `respiration.csv` directly usable with `neuroresp denoise`. Across candidate holds (4 s or longer near zero), the linear `etco2_trace` envelope interpolates between measured expiratory peaks while `stillness_mask` marks the unmeasured interval; missing (`NaN`) spans split the recording and remain `NaN`.
+
+| `breaths.tsv` fields | Meaning |
+| :--- | :--- |
+| `start_s`, `exp_start_s`, `phase3_start_s`, `etco2_time_s`, `end_s` | Inspiratory downstroke start, expiratory upstroke start, Phase III plateau start, end-tidal peak time, and cycle end (delay-corrected) |
+| `duration_s`, `insp_duration_s`, `exp_duration_s`, `inst_rate_bpm` | Complete-cycle duration, gas-transition inspiratory and expiratory durations, and instantaneous rate (`insp_duration_s` and `inst_rate_bpm` are `n/a` when `contains_hold` is true) |
+| `etco2`, `etco2_mmhg` | End-tidal CO₂ in output units and in mmHg (`n/a` for uncalibrated `a.u.` runs) |
+| `phase3_slope`, `phase3_slope_mmhg_s` | Time-domain late-expiratory plateau slope in output units/s and mmHg/s (`n/a` when uncalibrated or plateau is too short) |
+| `inspired_co2`, `elevated_inspired_co2` | 10th-percentile inspired baseline and boolean flag when calibrated baseline exceeds 15% of `etco2` |
+| `contains_hold` | True when the cycle overlaps a >= 4 s near-zero interval in `stillness_mask` |
+
+`summary.json` records `units_in`, `units`, `polarity_known`, `barometric_mmhg`, `delay_s`, `n_breaths`, `etco2_median_mmhg`, `rate_median_bpm`, `phase3_slope_median_mmhg_s`, `candidate_hold_count`, and `candidate_hold_s`.
 
 ### Batch outputs (`neuroresp batch`)
 
