@@ -4,8 +4,11 @@ from importlib import import_module
 
 from neuroresp.types import Acquisition, DenoiseDesign, ExtractionResult, RespSeries
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 _modules = {
+    "denoise_fnirs": "fnirs",
+    "respiration_from_fnirs": "fnirs",
+    "load_snirf": "fnirs",
     "analyse_airflow": "airflow",
     "run_extraction": "backends",
     "process_extraction": "signal",
@@ -37,6 +40,9 @@ _modules = {
     "displacement_to_ppb": "motion",
 }
 __all__ = [
+    "denoise_fnirs",
+    "respiration_from_fnirs",
+    "load_snirf",
     "Acquisition",
     "BeltStateConfig",
     "DenoiseDesign",

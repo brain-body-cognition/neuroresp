@@ -121,3 +121,62 @@ def test_replayed_airflow_roundtrip_to_neuroresp_ecg():
     replayed = simulate_sensors_from_flow(base["flow_l_s"] + 0.02, base["fs"], seed=3)
     ecg_r = respiration_from_ecg(replayed["ecg"], replayed["ecg_fs"])
     assert ecg_r["f_resp"] * 60 == pytest.approx(24.0, abs=1.5)
+
+
+def test_fnirs_roundtrip_and_denoise_from_phrenic():
+    from phrenic import Hardware, Physiology, Protocol, simulate
+    from neuroresp import denoise_fnirs, respiration_from_fnirs
+
+    for rate in (12.0, 15.0, 18.0):
+        sim = simulate(
+            physiology=Physiology(rate_bpm=rate, rate_sd_bpm=0.6),
+            protocol=Protocol(duration_s=120.0),
+            hardware=Hardware(
+                sensors=("fnirs",),
+                fnirs_short_long_hbr_lag_deg=85.0,
+                fnirs_mayer_scale=2.0,
+            ),
+            seed=42,
+        )
+        raw = np.column_stack([
+            sim["fnirs_short_raw_760"],
+            sim["fnirs_short_raw_850"],
+            sim["fnirs_long_raw_760"],
+            sim["fnirs_long_raw_850"],
+        ])
+        resp, breaths, summary = respiration_from_fnirs(
+            raw,
+            12.5,
+            wavelengths_nm=[760, 850, 760, 850],
+            distances_mm=[8, 8, 35, 35],
+            is_short=[True, True, False, False],
+        )
+        truth_bpm = float(np.median(60.0 / sim["truth"]["duration_s"]))
+        assert summary["head_ppg_used"] is True
+        assert summary["polarity_known"] == "approximate"
+        assert abs(summary["f_resp_hz"] * 60.0 - truth_bpm) < 0.8
+        assert abs(summary["cycle_rate_median_bpm"] - truth_bpm) < 1.0
+    dn = denoise_fnirs(
+        sim["fnirs_long_hbo_um"][:, None],
+        sim["fnirs_long_hbr_um"][:, None],
+        resp,
+        12.5,
+        short_hbo=sim["fnirs_short_hbo_um"][:, None],
+        short_hbr=sim["fnirs_short_hbr_um"][:, None],
+    )
+    assert dn["summary"]["hbo_variance_fraction_removed"] > 0.5
+    assert dn["summary"]["hbr_variance_fraction_removed"] > 0.4
+
+    # Noiseless forward-inverse Beer-Lambert concentration round-trip must match to machine precision.
+    clean_sim = simulate(
+        physiology=Physiology(rate_bpm=14.0, rate_sd_bpm=0.0),
+        protocol=Protocol(duration_s=30.0),
+        hardware=Hardware(sensors=("fnirs",), noise_level=0.0),
+        seed=0,
+    )
+    from neuroresp._snirf import beer_lambert
+
+    od_long = np.column_stack([clean_sim["fnirs_long_od_760"], clean_sim["fnirs_long_od_850"]])[:, None, :]
+    hb = beer_lambert(od_long, np.array([760.0, 850.0]), np.array([35.0]), 6.0)[:, 0, :]
+    np.testing.assert_allclose(hb[:, 0], clean_sim["fnirs_long_hbo_um"], atol=1e-10)
+    np.testing.assert_allclose(hb[:, 1], clean_sim["fnirs_long_hbr_um"], atol=1e-10)

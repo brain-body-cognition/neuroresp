@@ -35,8 +35,8 @@
 `neuroresp` is a Python toolkit for recovering, cleaning, and denoising human breathing in neuroimaging and physiology studies.
 
 - **Measure breathing from peripheral sensors:** Clean pneumatic and dual-band RIP belts (with clipping and loose-strap detection and optional four-state chest-wall segmentation), and extract breath timing, relative pauses, motor shape, and calibrated ventilation from spirometers and nasal cannulas.
-- **Recover breathing from brain scans when belts are missing or clipped:** Extract breathing directly from raw multiband or single-band fMRI slices, fast-TR motion logs, chest ECG in MEG/EEG, and continuous MEG head-position coils, or bridge clipped belt stretches with fMRI breaths from the same scan.
-- **Remove respiratory artefacts from fMRI:** Build fast phase and slow vascular nuisance regressors for `fMRIPrep`, `nilearn`, and post-`tedana` multi-echo pipelines, and strip respiratory field shifts from framewise displacement before volume censoring.
+- **Recover breathing from brain scans when belts are missing or clipped:** Extract breathing directly from raw multiband or single-band fMRI slices, fast-TR motion logs, continuous-wave fNIRS caps, chest ECG in MEG/EEG, and continuous MEG head-position coils, or bridge clipped belt stretches with fMRI breaths from the same scan.
+- **Remove respiratory artefacts from fMRI and fNIRS:** Build fast phase and slow vascular nuisance regressors for `fMRIPrep`, `nilearn`, and post-`tedana` multi-echo pipelines, clean residual fast breathing after short-separation regression in fNIRS, and strip respiratory field shifts from framewise displacement before volume censoring.
 
 Every method relies on signal physics with no training data, writing breath tables, BIDS-style physiology streams, and visual quality reports in one shared format.
 
@@ -51,6 +51,7 @@ Every method relies on signal physics with no training data, writing breath tabl
 - **Echo-1 multi-echo extension for `tedana` cleanup (`denoise`):** Multi-echo ICA removes focal motion while leaving fast and slow respiratory T2* variance inside accepted components (Power et al., 2018; DuPre et al., 2021). `neuroresp` extracts a respiratory trace directly from the nearly BOLD-free first echo (`TE ≈ 10–14 ms`) and projects motion and breathing regressors orthogonal to rejected components (Lindquist et al., 2019).
 - **Belt QC, chest-wall states, and direct airflow (`belt`, `airflow`):** Routine belt pipelines often bridge dropouts and clipped sighs, distorting multi-run samples (Power et al., 2020). `neuroresp` separates rail clipping from loose straps, withholds sigh rates when clipping occurs, adds four-state chest-wall segmentation and dual-band RIP summing for DC belts, and defines airflow pauses relative to each breath's peak flow.
 - **ECG and head-coil breathing in MEG and EEG (`meg`):** Heart-rate estimators lose accuracy as respiratory sinus arrhythmia fades with age. `neuroresp` combines heartbeat QRS shape (Moody et al., 1985) with whitened spectral fusion, a physical modulation check, and RSA sign orientation (Yasuma & Hayano, 2004) to keep belt-level rate accuracy in older adults. It also recovers breathing from Elekta `cHPI` and CTF `HLC` head-position coils.
+- **Zero-training fNIRS optical extraction and post-SSR cleanup (`fnirs`):** Direct respiratory-band fNIRS haemoglobin traces are often swamped by ~0.10 Hz Mayer blood-pressure waves. `neuroresp` extracts the ~1.2 Hz cardiac pulse as a head-mounted PPG across SCI-screened optodes, combines pulse amplitude, beat-interval RSA, and direct optical cues in a whitened consensus spectrum (with approximate RSA sign orientation), and projects fast optical phase harmonics orthogonal to short-channel PCs to fix montage-dependent fast HbR injection without attenuating cortical task responses.
 
 ## Commands
 
@@ -60,6 +61,7 @@ Choose the command that matches your recording (each workflow is also available 
 | :--- | :--- | :--- |
 | **Raw 4D fMRI (multiband or single-band)** | [neuroresp extract](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#extract-breathing-from-raw-fmri) | Recovers sub-TR breathing from slice-group magnetic field shifts |
 | **fMRI or `tedana` multi-echo outputs** | [neuroresp denoise](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#build-confounds-for-fmriprep-and-nilearn) | Builds fast phase and slow vascular regressors, orthogonal to rejected `tedana` components |
+| **Raw continuous-wave fNIRS (`.snirf`)** | [neuroresp fnirs](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#extract-and-denoise-breathing-in-fnirs) | Recovers breath timing via head-PPG modulation and cleans fast respiratory variance after short-channel PCA |
 | **Six-parameter motion file** | [neuroresp motion](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#motion-tracking-and-fd-decensoring) | Tracks breathing at short TRs and strips respiratory shifts from framewise displacement |
 | **Respiratory belt or dual-band RIP** | [neuroresp belt](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#hardware-belts) | Flags clipping and loose straps, sums paired RIP bands, and optionally segments four chest-wall states |
 | **Spirometer, pneumotachograph, or nasal cannula** | [neuroresp airflow](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#measure-direct-airway-flow) | Extracts breath landmarks, relative pauses, motor shape, and calibrated ventilation |
@@ -75,7 +77,7 @@ Requires Python 3.11 or newer. The default fMRI solver uses only NumPy and SciPy
 python -m pip install neuroresp
 ```
 
-Install `python -m pip install "neuroresp[meg]"` to read raw MEG and EEG files with MNE, or pass `--backend afni` if AFNI `3dvolreg` is installed.
+Install `python -m pip install "neuroresp[meg]"` to read raw MEG and EEG files with MNE, install `python -m pip install "neuroresp[fnirs]"` to read `.snirf` files with `h5py`, or pass `--backend afni` if AFNI `3dvolreg` is installed.
 
 ---
 
@@ -184,9 +186,29 @@ See [ECG shape and heart rate in MEG and EEG](https://github.com/brain-body-cogn
 
 ---
 
+## Recover breathing and clean haemoglobin in fNIRS (`neuroresp fnirs`)
+
+Continuous-wave fNIRS caps sampled at 5 Hz or faster capture the arterial heartbeat across scalp optodes. Because ~0.10 Hz Mayer blood-pressure waves frequently overpower breathing in direct haemoglobin traces, `neuroresp fnirs extract` screens optode pairs by intensity CV and cardiac Scalp Coupling Index (SCI), tracks cardiac pulse amplitude and beat-interval RSA as a head-mounted PPG, and combines them with direct optical cues in a 1/f-whitened spectrum. When cardiac modulation is absent or sampling drops too low to resolve beats, it falls back to direct optical cues and flags the run for review. Sign orientation uses optical RSA as an approximate polarity anchor rather than spirometric airflow.
+
+Standard zero-lag short-separation regression (SSR) fits slow scalp drift and can leave substantial fast respiratory variance in long-channel HbO, or actively inject fast breathing into long-channel HbR in montages where short and long HbR sit out of phase. `neuroresp fnirs denoise` combines joint short-channel PCA with orthogonalised optical respiratory phase harmonics to remove residual fast breathing while leaving cortical task responses intact, with slow RV-RRF regressors kept opt-in (`--include-slow-rv`) for longer runs.
+
+```sh
+# Recover breathing from a raw continuous-wave SNIRF file (>= 5 Hz)
+neuroresp fnirs extract sub-01_task-motor_nirs.snirf --out derivatives/neuroresp/sub-01/fnirs
+
+# Run joint short-channel PCA plus orthogonalised optical harmonics
+neuroresp fnirs denoise sub-01_task-motor_nirs.snirf \
+  --resp derivatives/neuroresp/sub-01/fnirs \
+  --out derivatives/neuroresp/sub-01/fnirs_clean
+```
+
+See [Optical head-PPG extraction and short-channel denoising](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md#optical-head-ppg-extraction-and-short-channel-denoising-in-fnirs), [fNIRS cross-cohort benchmarks and boundaries](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md#fnirs-cross-cohort-benchmarks-and-boundaries), [Usage](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md#extract-and-denoise-breathing-in-fnirs), and [Tutorial 6](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/tutorials/fnirs-optical-respiration.md).
+
+---
+
 ## Forward modelling and synthetic data (`phrenic`)
 
-Need synthetic ground truth to test a pipeline, demonstrate belt clipping and slow-TR aliasing, or explore lung and chest-wall mechanics? Use our sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) (or try its [interactive breathing simulator](https://brain-body-cognition.github.io/phrenic/) directly in your browser). The CSV, BIDS-physio TSV/JSON, and NPZ files written by `phrenic simulate` plug straight into `neuroresp`:
+Need synthetic ground truth to test a pipeline, demonstrate belt clipping, slow-TR aliasing, and two-layer fNIRS short-channel lag, or explore lung and chest-wall mechanics? Use our sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) (or try its [interactive breathing simulator](https://brain-body-cognition.github.io/phrenic/) directly in your browser). The CSV, BIDS-physio TSV/JSON, NPZ, and optical outputs written by `phrenic` plug straight into `neuroresp`:
 
 ```sh
 phrenic simulate --out demo --preset quiet_rest --duration-s 90 --sigh-times 18 \
@@ -220,6 +242,7 @@ The documentation site is at [brain-body-cognition.github.io/neuroresp](https://
 - **BOLD denoising and multi-echo ICA (`denoise`)**: Glover, Li, & Ress (2000, *Magn. Reson. Med.*); Birn et al. (2006, 2008, *NeuroImage*); Chang & Glover (2009, *NeuroImage*); Kundu et al. (2012, *NeuroImage*); Power et al. (2018, *PNAS*); Lindquist et al. (2019, *Hum. Brain Mapp.*); Lynch et al. (2020, *Cell Rep.*); DuPre et al. (2021, *JOSS*); Moia et al. (2021, *NeuroImage*); Kovářová & Mikl (2025, *Hum. Brain Mapp.*).
 - **Respiratory motion and FD decensoring (`motion`, `fuse`)**: Power et al. (2019, *NeuroImage*); Fair et al. (2020, *NeuroImage*); Gratton et al. (2020, *NeuroImage*); Pipoly et al. (2026, *Hum. Brain Mapp.*); Sadil et al. (2026, *bioRxiv*).
 - **ECG-derived respiration (`meg`)**: Moody et al. (1985, *Comput. Cardiol.*); Yasuma & Hayano (2004, *Chest*).
+- **Optical fNIRS extraction and short-channel denoising (`fnirs`)**: Kirilina et al. (2013, *Front. Hum. Neurosci.*); Tachtsidis & Scholkmann (2016, *Neurophotonics*); von Lühmann et al. (2020, *NeuroImage*); Santosa et al. (2020, *Neurophotonics*); Scholkmann et al. (2022, *Neurophotonics*); Shahbakhti et al. (2023, *Sensors*).
 - **Related image-based comparators**: Aslan, Hocke, Schwarz, & Frederick (2019, *NeuroImage*, `happy`); Jaffray et al. (2024, *Imaging Neurosci.*); Addeh et al. (2025, *Magn. Reson. Med.*; 2026, *Imaging Neurosci.*).
 
 ## Validation Datasets & Acknowledgements
@@ -231,7 +254,7 @@ Computational work was supported by the Viper and Vardent high-performance compu
 - Schumann, A., & Bär, K.-J. (2022). Autonomic aging: A dataset to quantify changes of cardiovascular autonomic function during healthy aging. *Scientific Data*. https://doi.org/10.1038/s41597-022-01202-y
 - Van Essen, D. C., Smith, S. M., Barch, D. M., et al. (2013). The WU-Minn Human Connectome Project: An overview. *NeuroImage*. https://doi.org/10.1016/j.neuroimage.2013.05.041 *(Data were provided in part by the Human Connectome Project, WU-Minn Consortium, Principal Investigators David Van Essen and Kamil Ugurbil, 1U54MH091657, funded by the 16 NIH Institutes and Centers supporting the NIH Blueprint for Neuroscience Research and by the McDonnell Center for Systems Neuroscience at Washington University.)*
 - Wakeman, D. G., & Henson, R. N. (2015). A multi-subject, multi-modal human neuroimaging dataset. *Scientific Data*. https://doi.org/10.1038/sdata.2015.1
-- Additional OpenNeuro multi-echo, cortico-spinal, and MEG recordings (`ds004662`, `ds006926`, `ds008861`, `ds005883`) and calibrated spirometry/RIP recordings used for airflow and belt-state benchmarks (see [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md)).
+- Additional OpenNeuro multi-echo, cortico-spinal, MEG, and fNIRS recordings (`ds004662`, `ds006926`, `ds008861`, `ds005883`, `ds004514`), cross-device fNIRS cohorts (MULPA, von Lühmann Dataset I, DOMRIBrain, Adib et al.), and calibrated spirometry/RIP recordings used for airflow, belt-state, and optical benchmarks (see [Comparisons & Limits](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md)).
 
 ## Citation & License
 

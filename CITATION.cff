@@ -2,7 +2,7 @@ cff-version: "1.2.0"
 message: "Please cite neuroresp when using the software in research."
 type: software
 title: neuroresp
-version: "0.2.0"
+version: "0.3.0"
 doi: "10.5281/zenodo.24832244"
 authors:
   - family-names: Lindsay

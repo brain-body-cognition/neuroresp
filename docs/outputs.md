@@ -43,6 +43,7 @@ Each run records an overall `status` of `pass`, `warn`, or `fail`, along with de
 | **Belt & airflow (`belt`, `airflow`)** | Rail saturation, loose-strap dropouts, clipped cycles, and sigh censoring | Clipped cycles are excluded from depth variability, and any rail clipping censors `sigh_rate_per_min`. Rail clipping above 5% marks `depth_valid` false. |
 | **ECG (`meg`)** | Physical modulation above quantisation noise, RSA polarity confidence, and rate shifts | Unmodulated ECG traces fail QC and have phase invalidated. Sustained rate shifts of at least 6 bpm and a 1.5x ratio set `rate_nonstationary`. |
 | **MEG head coils (`meg --source chpi`)** | Active carrier or fiducial geometry preflight, quiet coverage, and head fidgets | Coverage below 75% warns and below 25% fails. |
+| **fNIRS (`fnirs`)** | Intensity CV, cardiac SCI, head-PPG pulse resolution, sampling rate, and RSA polarity confidence | Pairs need positive finite intensity with CV < 0.25 and cardiac SCI >= 0.70 (default) for head-PPG. Native rates below 5 Hz set `low_sampling_rate_warning`. RSA polarity margin >= 0.20 sets `approximate`, otherwise `ambiguous` or `false`. |
 
 ---
 
@@ -115,6 +116,25 @@ Airflow defines sighs above 1.75 times median VT, compared with twice median exc
 Writes a standardised waveform in the `respiration_z` column of `respiration.csv`. MEG outputs omit `rv_amp`, `rvt` and `metadata.json`. The CSV keeps `observed_mask` (samples bracketed by observed beats or accepted head poses) separate from `valid` (observed samples passing envelope and modulation QC). ECG runs write `*_desc-ecg_physio.tsv.gz`. Elekta cHPI and CTF HLC runs write `*_desc-chpi_physio.tsv.gz` and a 4 Hz CSV containing anatomical `pitch_deg` and `ap_mm`. Standalone head-coil runs write `qc.png`. Paired runs (`--source both`) write `chpi_qc.png`, place the ECG outputs inside `ecg/` and write `overlay_qc.png`.
 
 Standalone head-coil cycles set `polarity_known: false`, changing to `approximate` when an unambiguous simultaneous ECG passes the [head-coil polarity gate](approach.md#breathing-from-continuous-head-position-coils). `<prefix>_qc.json` stores carrier and pose checks for Elekta, or `hardware: ctf_hlc` fiducial-geometry checks for CTF, alongside quiet coverage, fidget fraction, axis rates, and the independent 1/f spectral guard.
+
+### fNIRS optical extraction and denoising (`neuroresp fnirs`)
+
+`neuroresp fnirs extract` writes the shared extraction files (`respiration.csv`, `breaths.tsv`, `summary.json`, `metadata.json`, `*_desc-fnirs_physio.tsv.gz`, `*_desc-fnirs_physio.json`, and `qc.png` unless `--no-plot` is passed) on a 4 Hz output clock. The BIDS physiology stream stores `respiratory`, `phase_rad`, `rv_amp`, `rvt`, and `observed`, with `units: "a.u."` and `PolarityKnown` in the sidecar.
+
+| `summary.json` / `qc` field | Meaning |
+| :--- | :--- |
+| `fs_hz`, `low_sampling_rate_warning` | Native optical sampling rate in Hz; warning is `true` whenever `fs_hz < 5` |
+| `n_good_channels`, `cardiac_sci_median` | Optode pairs passing both intensity CV (< 0.25) and cardiac SCI (>= `sci_min`), plus median cardiac SCI across measurable eligible pairs |
+| `n_good_short_channels`, `n_good_long_channels` | Good short and long optode pair counts when `is_short` geometry is supplied |
+| `head_ppg_used` | `true` when cardiac pulse-amplitude or RSA cues drove breath timing; `false` when direct optical fallback was used |
+| `polarity_known`, `polarity_confidence` | `"approximate"` when optical RSA sign margin >= 0.20, `"ambiguous"` when below 0.20, or `"false"` when RSA is unavailable or disabled |
+| `f_resp_hz` | Consensus breathing frequency in Hz selected from the 1/f-whitened optical spectrum |
+
+`neuroresp fnirs denoise` writes four files into a separate `--out` directory on the native optical clock (trimmed by `edge_s` when specified in Python):
+
+- **`hbo_clean.tsv.gz` and `hbr_clean.tsv.gz`:** Cleaned long-channel HbO and HbR concentration tables in `uM` (preserving channel means), with columns named `S{source}_D{detector}` across finite long-channel pairs.
+- **`confounds.tsv`:** Fitted design matrix containing joint short-channel PCs (`short_pc1` to `short_pcK`), orthogonalised fast optical respiratory harmonics (`resp_sin1`, `resp_cos1`, `resp_sin2`, `resp_cos2`), and opt-in slow RV-RRF columns when `--include-slow-rv` is passed.
+- **`summary.json`:** Records `neuroresp_version`, `units` (`"uM"`), `n_short_pcs`, `n_harmonics`, `edge_s`, `include_slow_rv`, `excluded_nonfinite_pairs`, and overall `hbo_variance_fraction_removed` and `hbr_variance_fraction_removed`.
 
 ### Batch outputs (`neuroresp batch`)
 

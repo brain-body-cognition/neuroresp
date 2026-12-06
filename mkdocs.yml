@@ -27,6 +27,7 @@ nav:
       - 3. fMRI denoising and motion: tutorials/fmri-denoising-and-motion.md
       - 4. MEG ECG and head coils: tutorials/meg-ecg-and-head-coils.md
       - 5. Waveform rescue and cross-sensor replay: tutorials/cross-sensor-replay-and-fusion.md
+      - 6. fNIRS optical extraction and denoising: tutorials/fnirs-optical-respiration.md
   - Outputs & Quality Control: outputs.md
   - FAQ & Troubleshooting: faq.md
   - Interactive explainers:

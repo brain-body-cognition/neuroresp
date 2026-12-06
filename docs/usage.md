@@ -1,6 +1,6 @@
 # Usage
 
-`neuroresp` provides eight CLI subcommands (`extract`, `denoise`, `belt`, `airflow`, `motion`, `fuse`, `meg`, and `batch`) together with Python functions for scripts and cluster jobs. See [Outputs and Quality Control](outputs.md) for column definitions, [Scientific Approach](approach.md) for the underlying models, and the sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) for mechanistic multi-sensor simulation (`phrenic simulate` outputs plug straight into `neuroresp airflow`, `neuroresp belt`, and `neuroresp meg`).
+`neuroresp` provides nine CLI subcommands (`extract`, `denoise`, `fnirs`, `belt`, `airflow`, `motion`, `fuse`, `meg`, and `batch`) together with Python functions for scripts and cluster jobs. See [Outputs and Quality Control](outputs.md) for column definitions, [Scientific Approach](approach.md) for the underlying models, and the sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) for mechanistic multi-sensor simulation (`phrenic` outputs plug straight into `neuroresp airflow`, `neuroresp belt`, `neuroresp meg`, and `neuroresp fnirs`).
 
 ---
 
@@ -239,6 +239,73 @@ from neuroresp.meg import respiration_from_ecg, write_meg_physio_bids
 res = respiration_from_ecg(ecg_1khz, fs=1000.0)
 write_meg_physio_bids("derivatives/neuroresp/sub-01/meg", res, prefix="sub-01_task-rest")
 ```
+
+---
+
+## Extract and denoise breathing in fNIRS
+
+Install the optional SNIRF dependency with `python -m pip install "neuroresp[fnirs]"` (`h5py>=3.10`) to read `.snirf` recordings from the CLI or via `load_snirf()`. In-memory optical intensity arrays passed directly to `respiration_from_fnirs()` and `denoise_fnirs()` work without `h5py`.
+
+```sh
+# 1. Recover breathing from raw continuous-wave optical intensities (>= 5 Hz recommended)
+neuroresp fnirs extract sub-01_task-motor_nirs.snirf \
+  --out derivatives/neuroresp/sub-01/fnirs \
+  --short-max-mm 15 \
+  --sci-min 0.70
+
+# 2. Clean long-channel HbO and HbR with joint short-channel PCA + orthogonalised optical harmonics
+neuroresp fnirs denoise sub-01_task-motor_nirs.snirf \
+  --resp derivatives/neuroresp/sub-01/fnirs \
+  --out derivatives/neuroresp/sub-01/fnirs_clean \
+  --n-short-pcs 6
+```
+
+| Subcommand | Option | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `extract`, `denoise` | `--out PATH` | Required | Separate output directory (existing outputs are never overwritten) |
+| `extract`, `denoise` | `--short-max-mm FLOAT` | `15.0` | Source-detector distance cutoff in mm defining short scalp channels |
+| `extract` | `--sci-min FLOAT` | `0.70` | Minimum cardiac Scalp Coupling Index for optode pair screening |
+| `extract` | `--no-plot` | `False` | Skip saving the four-panel `qc.png` report |
+| `denoise` | `--resp PATH` | Required | Extraction output directory or explicit `respiration.csv` path |
+| `denoise` | `--n-short-pcs INT` | `6` | Maximum joint short-channel (HbO + HbR) principal components |
+| `denoise` | `--include-slow-rv` | `False` | Opt-in slow 6 s RV convolved with the Birn RRF (best reserved for longer runs) |
+
+`neuroresp fnirs extract` converts raw continuous-wave intensities to natural-log optical density, screens pairs by intensity CV (`< 0.25`) and cardiac SCI (`>= --sci-min`), extracts cardiac pulse amplitude and inter-beat RSA from the upsampled cardiac pulse, and falls back to direct optical cues (`head_ppg_used: false`) when cardiac modulation is unmeasurable. Native sampling rates below 5 Hz set `low_sampling_rate_warning: true` in `summary.json`.
+
+`neuroresp fnirs denoise` requires the tracker and SNIRF file to share their start time, writes cleaned long-channel HbO and HbR tables (`hbo_clean.tsv.gz`, `hbr_clean.tsv.gz`) plus `confounds.tsv` into a separate `--out` directory, and preserves channel means. Keep fast harmonics as the default on typical 3 to 9 minute task or resting runs; add `--include-slow-rv` only on longer runs that contain enough 0.01 to 0.05 Hz cycles to estimate slow lag weights reliably.
+
+In Python, load a SNIRF recording with `load_snirf()` or pass raw intensity matrices directly:
+
+```python
+from neuroresp import denoise_fnirs, load_snirf, respiration_from_fnirs
+
+data = load_snirf("sub-01_task-motor_nirs.snirf", short_max_mm=15.0, dpf=6.0)
+ch = data["channels"]
+resp, breaths, summary = respiration_from_fnirs(
+    data["intensity"],
+    data["fs_hz"],
+    wavelengths_nm=ch["wavelength_nm"],
+    distances_mm=ch["distance_mm"],
+    is_short=ch["is_short"],
+    start_time_s=data["start_time_s"],
+    sci_min=0.70,
+)
+
+short = data["pairs"]["is_short"].to_numpy()
+cleaned = denoise_fnirs(
+    data["hbo"][:, ~short],
+    data["hbr"][:, ~short],
+    resp,
+    data["fs_hz"],
+    short_hbo=data["hbo"][:, short],
+    short_hbr=data["hbr"][:, short],
+    n_short_pcs=6,
+    n_harmonics=2,
+    include_slow_rv=False,
+)
+```
+
+Pass `orient_polarity=False` to `respiration_from_fnirs()` if you want to skip optical RSA sign orientation, or `edge_s` to `denoise_fnirs()` to trim symmetric boundary seconds before fitting. See [Tutorial 6](tutorials/fnirs-optical-respiration.md) for a complete walkthrough using two-layer simulated fNIRS data.
 
 ---
 

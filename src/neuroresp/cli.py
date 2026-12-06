@@ -161,6 +161,7 @@ def main(argv=None):
     denoise.add_argument("--nifti-in", type=Path, help="4D target NIfTI (also supplies volume count)")
     denoise.add_argument("--nifti-out", type=Path, help="Write the denoised image to this path")
     delegated = {
+        "fnirs": "Extract optical respiration or denoise long-channel haemoglobin",
         "airflow": "Measure breath timing, flow shape and calibrated ventilation",
         "batch": "Process BIDS cohorts locally or with Slurm and summarise run QC",
         "belt": "Clean a respiratory belt recording and measure individual breaths",

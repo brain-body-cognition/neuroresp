@@ -19,6 +19,7 @@ Choosing a respiratory method depends on which recordings you have and which phy
 | **BOLD deep learning** | Addeh et al. (2025, 2026) | Preprocessed 4D BOLD | Slow envelope (~0.01 to 0.1 Hz) | Estimating slow respiratory variation when raw images and belts are unavailable | Produces slow envelopes without individual breath phase; reads physiology from cortical BOLD |
 | **Chest ECG morphology + RSA** | `neuroresp meg`, Moody et al. (1985) | M/EEG file or 1D ECG trace (> 80 Hz) | 4 Hz waveform (1 Hz slow variation) | Beltless MEG and EEG studies, including older adults where heart-rate variability declines | Requires clean R peaks; inspiratory sign is approximate and becomes uncertain when vagal RSA is flat |
 | **Continuous MEG head coils** | `neuroresp meg --source chpi` | Pre-MaxFilter Elekta cHPI or CTF HLC MEG | 4 Hz | Independent mechanical breath timing in raw MEG, even without ECG | Large head movements interrupt tracking; standalone inhalation sign is uncalibrated |
+| **Continuous-wave fNIRS head-PPG** | `neuroresp fnirs`, Shahbakhti et al. (2023) | Raw CW `.snirf` intensity (≥ 5 Hz, ideally ≥ 8 to 10 Hz) | 4 Hz waveform (native clock for denoising) | Beltless fNIRS breath timing under Mayer waves, and post-SSR fast harmonic cleanup | Requires raw pulsatile intensity and good cardiac SCI; direct optical fallback is weaker; RSA sign is approximate |
 
 ---
 
@@ -59,6 +60,7 @@ A passing quality grade means the trace tracks breathing reliably, while each se
 | **ECG morphology + RSA** | Reliable across adult ageing when modulation passes QC | Reliable on stationary quiet ECG; flagged when rate shifts sharply | Approximate via RSA when sign gate resolves; ambiguous when RSA is flat | Uncalibrated cardiac morphology proxy | Unvalidated |
 | **MEG head coils** | Reliable in quiet runs passing coil preflight | Varies with head stability; validated against ECG | Uncalibrated standalone; approximate when oriented by ECG | Mechanical head-motion excursion only | Unvalidated |
 | **Belt + MRI fusion** | Combines clean belt and MRI cycles inside the scan window | Strict within-sensor segments across switches and gaps | Follows source polarity when single-sensor; unknown when mixed | Withheld when belt and MRI units mix | Timing rescued; sigh rate censored whenever belt clipping occurs |
+| **Continuous-wave fNIRS** | Reliable at ≥ 5 Hz with passing cardiac SCI | ECG-grade with head-PPG; weak under direct optical fallback | Approximate via optical RSA (residual ~35° to 44° vs belts); uncalibrated if RSA absent | Uncalibrated optical pulse proxy | Unvalidated |
 
 Three MRI limits are worth checking before interpreting extracted traces:
 
@@ -71,3 +73,37 @@ Three MRI limits are worth checking before interpreting extracted traces:
 ## Benchmarks
 
 The ECG ageing benchmark script and summary tables comparing `neuroresp meg` against physical chest belts and NeuroKit2 are included in `benchmarks/ecg_schumann/`. Cohort validation papers covering sub-TR fMRI extraction, multi-echo `tedana` denoising, MEG head-coil tracking, and belt-versus-airflow mechanics will be linked here once preprinted.
+
+### fNIRS cross-cohort benchmarks and boundaries
+
+The frozen two-stage head-PPG hybrid and post-SSR denoising workflow were developed on MULPA v1.1 (57 adults, 443 runs, 39.99 h at 12.60 Hz against thoracic impedance) and evaluated without retuning across five external cohorts covering different hardware, sampling rates, and respiratory references. All values below are participant medians.
+
+| Cohort and method | N | Rate MAE (bpm) | Breath F1 (±1 s) | Phase PLV | Notes |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| **MULPA rest (12.6 Hz, hybrid)** | 57 | 0.12 | 0.962 | 0.854 | Matches 500 Hz chest ECG benchmark (F1 0.964, PLV 0.869) |
+| **MULPA motor (12.6 Hz, hybrid)** | 57 | 0.12 | 0.974 | 0.867 | Forehead-only subset retains F1 0.958, PLV 0.846 across all tasks |
+| **von Lühmann I (50 Hz, strict hybrid)** | 12 | 0.12 | 0.883 | 0.821 | Against chest belt; strict SCI >= 0.70, CV < 0.25 |
+| von Lühmann I direct HbT | 12 | 0.47 | 0.686 | 0.344 | Direct optical fallback without head-PPG |
+| von Lühmann I naive broadband HbO | 12 | 10.78 | 0.664 | 0.331 | Locks onto ~0.10 Hz Mayer waves (9.38 bpm error in MULPA) |
+| von Lühmann I finger PPG | 14 | 1.23 | 0.725 | 0.399 | Simultaneous peripheral reference comparator |
+| **Rybář `ds004514` (7.81 / 8.93 Hz, hybrid)** | 5 / 5 | 0.59 / 2.11 | 0.878 / 0.802 | 0.689 / 0.591 | 14.54 h long imagery recordings against EEG-clock belt |
+| **Adib et al. (10 Hz, single-channel hybrid)** | 11 | 1.41 | 0.785 | 0.730 | Paced breathing, single long pair (chest ECG: F1 0.646, PLV 0.464) |
+| **DOMRIBrain visual (14.8 Hz, hybrid)** | 12 | 0.12 | 0.641 | 0.301 | Strong rate; capnography phase limited by uncalibrated gas transit delay |
+| Music processed Hb only (negative control) | 5 | n/a | 0.422 | 0.030 | Direct HbT only (no raw intensity); confirms raw pulsatile OD is needed |
+
+Four empirical boundaries guide practical use:
+
+- **Practical sampling floor (≥ 5 Hz):** Anti-alias downsampling the 12 strict von Lühmann runs from 50 Hz down to 4 Hz kept F1 between 0.873 and 0.902 and PLV between 0.778 and 0.821. Phase degraded sharply at 3 Hz (PLV 0.650) and failed at 2.5 Hz (PLV 0.245). Use **≥ 5 Hz** as the practical floor (ideally **≥ 8 to 10 Hz**) alongside cardiac SCI screening; runs below 5 Hz raise `low_sampling_rate_warning`.
+- **Mayer-wave separation:** In 45-second von Lühmann windows where continuous arterial blood pressure sat at 0.08 to 0.12 Hz while the breathing belt was ≥ 0.15 Hz, the strict hybrid locked strongly to the belt (PLV 0.801) and stayed decoupled from blood pressure (PLV 0.064), whereas direct HbT (0.399 vs 0.283) and naive HbO (0.360 vs 0.284) mixed both oscillations.
+- **Approximate RSA polarity and capnography limits:** Orientating optical sign solely from optical `-RR` achieved signed onset F1 of 0.961 (MULPA rest), 0.975 (MULPA motor), and 0.876 (von Lühmann), with matched onset MAE of 0.36 to 0.40 s and median absolute phase offsets of 35° to 44° against belts/impedance. In DOMRIBrain capnography, signed onset F1 was 0.351 (circular mean error +94°) and measured EtCO2 lag correlations were weak (r = 0.08 to 0.13, hitting the 20 s search boundary in short channels), showing that uncalibrated gas tubing transport delay prevents validating individual breath onset timing or fixing a slow CO2 time constant from those runs.
+- **Montage-dependent HbR injection under zero-lag SSR:** Held-out split-half fast respiratory variance (expressed as paired percent of original raw absolute concentration variance) shows that zero-lag joint short-channel PCA amplified fast breathing in long-channel HbR in MULPA in absolute units (12.9 to 18.1 × 10^-6 uM² at rest; 6.70 to 12.81 × 10^-6 uM² during motor action) because short and long HbR sat near quadrature (+89° rest, +94° motor). That amplification did not appear in DOMRIBrain (-21° visual, +7° holds) or relaxed-QC von Lühmann (+33°). Adding orthogonalised optical harmonics cut fast leakage sharply across every cohort while keeping held-out MULPA motor beta intact relative to ordinary SSR:
+
+| Held-out fast variance (% of raw absolute uM²) | Zero-lag SSR | SSR + optical | Lagged FIR (±3 s) | tCCA | Short-to-long HbR lag |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| MULPA rest HbO / HbR (N = 57) | 15% / **140%** | **5% / 53%** | 1% / 13% | 10% / 66% | +89° |
+| MULPA motor HbO / HbR (N = 57) | 22% / **181%** | **7% / 72%** | 2% / 25% | 12% / 85% | +94° |
+| DOMRIBrain visual HbO / HbR (N = 12) | 9% / 24% | **3% / 8%** | 4% / 9% | 9% / 25% | -21° |
+| DOMRIBrain hold HbO / HbR (N = 13) | 14% / 33% | **8% / 29%** | 1% / 14% | 4% / 28% | +7° |
+| von Lühmann relaxed QC HbO / HbR (N = 10) | 29% / 78% | **25% / 29%** | 25% / 30% | 32% / 45% | +33° |
+
+Within-band (0.12 to 0.50 Hz) MULPA fast leakage fell from 41% HbO and 108% HbR after zero-lag joint SSR PCA down to 2.7% HbO and 6.9% HbR with orthogonalised optical harmonics. Held-out MULPA motor-execution median beta stayed unchanged between ordinary SSR (HbO +0.079 uM, HbR -0.035 uM) and SSR + optical harmonics (HbO +0.079 uM, HbR -0.036 uM), whereas lagged FIR attenuated motor HbO beta to +0.065 uM (and visual HbR in DOMRIBrain from -0.025 to -0.015 uM). Slow 0.01 to 0.05 Hz RV denoising yielded only modest out-of-sample gains on 3 to 9 minute MULPA runs (72% to 62% of raw HbO slow variance), so `--include-slow-rv` remains opt-in.

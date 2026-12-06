@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (2026-12-06)
+
+- **Zero-training fNIRS optical extraction and denoising (`fnirs`):** Added `neuroresp fnirs extract` and `neuroresp fnirs denoise` alongside Python APIs `load_snirf`, `respiration_from_fnirs`, and `denoise_fnirs`, with optional SNIRF support via `pip install "neuroresp[fnirs]"` (`h5py>=3.10`).
+- **Head-PPG optical breath tracking:** Screens continuous-wave optode pairs by intensity CV and cardiac Scalp Coupling Index (SCI), recovers pulse-amplitude and beat-interval (RSA) modulation from the upsampled cardiac pulse, combines direct optical and head-PPG cues in a 1/f-whitened consensus spectrum, orientates polarity approximately via optical RSA, falls back cleanly to direct optical cues when cardiac modulation is absent, and flags native rates below 5 Hz.
+- **Post-SSR optical harmonic denoising:** `denoise_fnirs` pairs joint short-channel PCA with orthogonalised optical respiratory phase harmonics (and opt-in slow RV-RRF terms via `--include-slow-rv` for long runs), fixing montage-dependent fast HbR injection under zero-lag SSR while preserving cortical task contrast.
+- **Documentation and Tutorial 6:** Added fNIRS methodology, cross-cohort benchmarks, boundaries, CLI/Python usage, outputs, FAQ entries, and runnable Tutorial 6 (`docs/tutorials/fnirs-optical-respiration.qmd`).
+
 ## 0.2.0 (2026-12-06)
 
 - When migrating from 0.1.2 to 0.2.0, update CSV readers from `respiration_mm` to `respiration`, with explicit units for each signal. `summary.json` records `neuroresp_version`.
