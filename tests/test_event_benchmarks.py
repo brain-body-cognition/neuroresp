@@ -148,7 +148,8 @@ def test_maximum_matching_and_distinct_voters():
     np.testing.assert_array_equal(bench.union(np.concatenate(voters), 2), [[7, 15]])
 
 
-def test_ucddb_source_codes_and_unknown_subtype():
+@pytest.mark.parametrize("central", ["central", "central_apnoea", "central_hypopnoea"])
+def test_ucddb_source_codes_and_unknown_subtype(central):
     truth = pd.DataFrame(
         {
             "onset_s": [10, 40, 90],
@@ -159,7 +160,7 @@ def test_ucddb_source_codes_and_unknown_subtype():
     pred = truth.assign(
         event_type=["apnoea_hypopnoea"] * 2 + ["periodic_breathing"],
         censored_reason=None,
-        subtype=["central", "unclassified", "periodic"],
+        subtype=[central, "unclassified", "periodic"],
     )
     results = bench.Results()
     for unit in ["alpha", "beta"]:
@@ -184,7 +185,10 @@ def test_disclosure_counts_people_and_ranking_ties():
     assert table.loc[table.metric == "pr_auc_average_precision", "value"].item() == 0.5
 
 
-def test_synthetic_cli(tmp_path):
+@pytest.mark.parametrize("backend", ["neuroresp", "phrenic"])
+def test_synthetic_cli(tmp_path, backend):
+    if backend == "phrenic":
+        pytest.importorskip("phrenic.detect")
     pytest.importorskip("neuroresp.events")
     pytest.importorskip("duckdb")
     pytest.importorskip("pyarrow")
@@ -194,6 +198,10 @@ def test_synthetic_cli(tmp_path):
             "-B",
             str(SCRIPTS / "run_harp_event_benchmark.py"),
             "--synthetic",
+            "--backend",
+            backend,
+            "--workers",
+            "2",
             "--out",
             str(tmp_path),
         ],
@@ -202,15 +210,34 @@ def test_synthetic_cli(tmp_path):
     summary = json.loads((tmp_path / "event_benchmark_summary.json").read_text())
     table = pd.read_parquet(tmp_path / "event_benchmark_tables.parquet")
     report = (tmp_path / "event_benchmark_report.md").read_text()
-    assert set(table.dataset) == set().union(*bench.GROUPS.values())
+    expected = set().union(*bench.GROUPS.values())
+    if backend == "neuroresp":
+        expected -= {"schumann", "fantasia"}
+    assert set(table.dataset) == expected
+    assert summary["backend"] == backend and summary["max_hcp_runs"] == 0
+    for ds, labels in (
+        ("capnobase", ["rater:co2_startinsp", "rater:co2_startexp"]),
+        ("canterbury", ["publisher_inspiratory_index"]),
+    ):
+        for label in labels:
+            metrics = table[(table.dataset == ds) & (table.comparison == label)]
+            assert {"mean_absolute_onset_error_ms", "median_absolute_onset_error_ms", "f1"} <= set(
+                metrics.metric
+            )
+    if backend == "phrenic":
+        for ds in ("schumann", "fantasia"):
+            cells = table[table.dataset == ds]
+            assert cells[cells.metric == "coverage_pct"].shape[0] == 4
+        assert "peak_dwell_s_mae_ms" in set(table.metric)
+        assert "trough_dwell_s_mae_ms" in set(table.metric)
     assert summary["mode"] == "synthetic" and summary["metrics"] == table.to_dict("records")
     assert set(table.columns) == set(bench.TABLE_COLS)
     assert "fixture" not in json.dumps(summary) and "fixture" not in report
     assert table.loc[table.dataset == "hcp", "n_units"].min() >= 10
     assert {
-        "neuroresp vs 4/12",
-        "neuroresp vs 6/12",
-        "neuroresp vs 9/12",
+        f"{backend} vs 4/12",
+        f"{backend} vs 6/12",
+        f"{backend} vs 9/12",
         "human inter-rater (66 pairs)",
     } <= set(table.comparison)
 
@@ -273,7 +300,7 @@ def test_hcp_scan_origin_and_discovery_limit(tmp_path, monkeypatch):
     channels.loc[channels.channel.eq("trigger"), "start_s"] = 2.0
     channels.to_parquet(tmp_path / "channels.parquet", index=False)
 
-    def capture(run, belt, result, anchors, rating, template, results, rankings):
+    def capture(run, belt, result, anchors, rating, template, results, rankings, backend):
         observed.append(
             (run.participant_id.removeprefix("hcp_"), anchors.onset_s.tolist(), rating is not None)
         )
@@ -284,3 +311,183 @@ def test_hcp_scan_origin_and_discovery_limit(tmp_path, monkeypatch):
     assert len(observed) == 1 and observed[0][0] in allowed
     assert observed[0][1:] == ([67.0, 77.0, 27.0], True)
     assert table.empty
+
+
+def test_landmark_point_matching_and_pooled_errors():
+    results = bench.Results()
+    for i in range(10):
+        results.timings("capnobase", "inspiration", i, [0, 1, 2, 3], [0.1, 0.9, 2.4, 3.6, np.nan])
+    rows = results.finish().set_index("metric")
+    assert rows.loc["f1", "value"] == 0.75
+    assert rows.loc["mean_absolute_onset_error_ms", "value"] == pytest.approx(200)
+    assert rows.loc["median_absolute_onset_error_ms", "value"] == pytest.approx(100)
+    assert rows.loc["median_absolute_onset_error_ms", "n_observations"] == 30
+
+
+def test_polarity_flips_coverage_and_confidence():
+    results = bench.Results()
+
+    def infer(x, fs, *, sensor, time_s, ecg=None, ecg_fs=None):
+        assert sensor == "belt" and time_s[0] == 4
+        unknown = ecg is None and x[0] < 0
+        return SimpleNamespace(
+            status="unknown" if unknown else "inferred",
+            confidence=0.8,
+            polarity=None if unknown else int(np.sign(x[0])),
+        )
+
+    for unit in range(10):
+        bench.score_polarity(
+            "schumann",
+            "belt",
+            unit,
+            (np.ones(20), 10, 4),
+            "belt",
+            1,
+            {"ecg": np.ones(80), "ecg_fs": 40},
+            results,
+            infer,
+        )
+    table = results.finish().set_index(["comparison", "metric"])
+    assert table.loc[("belt / waveform alone / inverted", "coverage_pct"), "value"] == 0
+    assert ("belt / waveform alone / inverted", "accuracy_among_resolved") not in table.index
+    assert table.loc[("belt / with ECG / inverted", "accuracy_among_resolved"), "value"] == 1
+    assert table.loc[("belt / with ECG / inverted", "confidence_brier_score"), "value"] == pytest.approx(0.04)
+    assert bench.reference_sign(SimpleNamespace(polarity_evidence="unverified; timing only")) is None
+
+
+def test_uncapped_full_hcp_union_independent_of_other_cohort_cap(tmp_path, monkeypatch):
+    pytest.importorskip("duckdb")
+    pytest.importorskip("pyarrow")
+    conditions = ["REST1_LR", "REST1_RL", "REST2_LR", "REST2_RL"]
+    # Deliberately disjoint synthetic panels catch either join direction dropping runs.
+    keys = [(f"fixture{i}", j + 1) for i in range(399) for j in range(4)]
+    extra = [(f"anchor{i}", 1) for i in range(105)]
+    runs = pd.DataFrame(
+        [(f"{p}-{j}", "hcp", f"hcp_{p}", conditions[j - 1]) for p, j in keys + extra],
+        columns=["run_id", "dataset", "participant_id", "condition"],
+    )
+    runs.to_parquet(tmp_path / "runs.parquet")
+    runs[["run_id"]].to_parquet(tmp_path / "channels.parquet")
+    pd.DataFrame(columns=["run_id", "kind", "onset_s", "duration_s"]).astype(
+        {"onset_s": float, "duration_s": float, "run_id": str, "kind": str}
+    ).to_parquet(tmp_path / "events.parquet")
+    anchors = pd.DataFrame(extra, columns=["subject_id", "run_index"]).assign(
+        onset_s=50.0, event_class=np.repeat(["burst", "deep_breath", "motion"], 35)
+    )
+    rated = pd.DataFrame(keys, columns=["subject_id", "run_index"]).set_index(["subject_id", "run_index"])
+    for pattern in ["deep", "burst"]:
+        for rater in ["rater1", "rater2", "consensus"]:
+            rated[f"{pattern}_{rater}"] = np.arange(len(keys)) % 2
+    observed = []
+
+    def capture(task):
+        _, run, _, _, (anchors, rating, _), _ = task
+        observed.append((run.run_id, len(anchors), rating is not None))
+        return bench.Results(), []
+
+    monkeypatch.setattr(bench, "score_run", capture)
+    table, _ = bench.benchmark(tmp_path, ["hcp"], (anchors, rated, None), None, limit=1)
+    assert len({r[0] for r in observed}) == len(observed) == 1596 + 105
+    assert sum(r[1] for r in observed) == 105
+    assert sum(r[2] for r in observed) == 1596
+    assert table.loc[table.metric.eq("cohen_kappa"), "n_observations"].tolist() == [1596, 1596]
+
+
+def test_parallel_hcp_results_match_serial(tmp_path):
+    pytest.importorskip("duckdb")
+    pytest.importorskip("pyarrow")
+    lookup = bench.synthetic(tmp_path, ["hcp"])
+    serial, serial_status = bench.benchmark(
+        tmp_path, ["hcp"], lookup, None, 1, workers=1, backend="neuroresp"
+    )
+    parallel, status = bench.benchmark(tmp_path, ["hcp"], lookup, None, 1, workers=2, backend="neuroresp")
+    pd.testing.assert_frame_equal(serial, parallel)
+    assert status == serial_status
+    assert serial.loc[serial.metric.eq("selected_run_fraction"), "numerator"].item() == 12
+
+
+def test_flow_unit_conversion_and_independent_airflow_availability(tmp_path, monkeypatch):
+    pytest.importorskip("pyarrow")
+    bench.synthetic(tmp_path, ["peep"])
+    run = next(pd.read_parquet(tmp_path / "runs.parquet").itertuples())
+    channels = pd.read_parquet(tmp_path / "channels.parquet")
+    flow = channels[channels.run_id.eq(run.run_id) & channels.channel.eq("airflow")]
+    stored, _, _ = bench.read_wave(tmp_path, next(flow.itertuples()))
+    observed = []
+
+    def detector(wave, sensor, backend, extras=None):
+        observed.append((wave[0], sensor, backend))
+        return SimpleNamespace(breaths=[], events=pd.DataFrame(columns=["event_type", "censored_reason"]))
+
+    monkeypatch.setattr(bench, "run_detector", detector)
+    bench.evaluate_run(tmp_path, run, flow, pd.DataFrame(), bench.Results(), None, [], "phrenic")
+    assert len(observed) == 1 and observed[0][1:] == ("airflow", "phrenic")
+    np.testing.assert_allclose(observed[0][0], stored / 60)
+
+
+def test_hcp_anchor_and_rater_metrics_for_both_systems(monkeypatch):
+    times = np.arange(300) * lp.TR
+
+    def baseline(x, fs, template):
+        deep, burst = np.zeros(len(times)), np.zeros(len(times))
+        deep[80] = burst[170] = x[0]
+        return {"time_s": times, "deep_breath_prob": deep, "burst_prob": burst}
+
+    monkeypatch.setattr(bench, "respiratory_baseline", baseline)
+    results, rankings = bench.Results(), []
+    anchors = pd.DataFrame(
+        {"onset_s": [times[80], times[170], 5.0], "event_class": ["deep_breath", "burst", "motion"]}
+    )
+    events = pd.DataFrame(
+        {
+            "onset_s": anchors.onset_s,
+            "event_type": ["sigh", "tapering_burst", "swallow_or_motion"],
+            "subtype": ["isolated_sigh", "burst", "motion"],
+            "censored_reason": None,
+        }
+    )
+    for unit in range(40):
+        vote = unit % 2
+        other_vote = 1 - vote if unit < 4 else vote
+        rating = {
+            f"{pattern}_{key}": score
+            for pattern in ["deep", "burst"]
+            for key, score in [
+                ("rater1", vote),
+                ("rater2", other_vote),
+                ("consensus", (vote + other_vote) / 2),
+            ]
+        }
+        result = SimpleNamespace(
+            scores={"sigh_score": vote, "burst_score": vote}, events=events if vote else events.iloc[2:]
+        )
+        refs = anchors if vote else anchors.iloc[2:]
+        bench.hcp_scores(
+            SimpleNamespace(participant_id=unit),
+            (np.full(500, vote), 20.0, 0.0),
+            result,
+            refs,
+            rating,
+            None,
+            results,
+            rankings,
+            "phrenic",
+        )
+    bench.ranking_metrics(
+        results,
+        pd.DataFrame(rankings, columns=["person", "pattern", "system", "rater", "truth", "score", "present"]),
+    )
+    table = results.finish().set_index(["comparison", "metric"])
+    for method in ("phrenic", "lynch_belt"):
+        assert table.loc[(method, "motion_specificity"), "value"] == 1
+        for pattern in ("burst", "deep_breath"):
+            assert table.loc[(f"{pattern} / {method}", "sensitivity"), "value"] == 1
+            for rater in ["JDP", "CJL", "consensus"]:
+                label = f"{pattern} / {method} vs {rater}"
+                assert {"roc_auc", "pr_auc_average_precision", "cohen_kappa", "spearman_rho"} <= set(
+                    table.loc[label].index
+                )
+                assert table.loc[(label, "roc_auc"), "n_observations"] == (36 if rater == "consensus" else 40)
+    assert table.loc[("motion / phrenic", "motion_call_sensitivity"), "value"] == 1
+    assert table.loc[("burst / JDP (paired runs) vs CJL", "cohen_kappa"), "value"] == pytest.approx(0.8)

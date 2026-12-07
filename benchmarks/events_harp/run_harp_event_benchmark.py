@@ -6,8 +6,12 @@ import argparse
 import json
 import re
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 from itertools import combinations
+from multiprocessing import get_context
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -32,6 +36,7 @@ else:
 
 GROUPS = {
     "lynch_hcp": ("hcp",),
+    "landmarks": ("capnobase", "canterbury", "cpap", "peep", "schumann", "fantasia"),
     "holds": ("ds000030", "nki_rockland"),
     "psg_ipa": ("psg_ipa",),
     "spirometry": ("cpap", "peep"),
@@ -43,6 +48,8 @@ NAMES = {
     "flow": "airflow flow_l_s rawflow nasal_airflow nasal_pressure nasal_thermal nasal_1 flusso flow termistore canula cannula",
     "chest": "chest_displacement thoracic_effort thorax torace toracico ribcage rip_chest",
     "abdomen": "abdominal_displacement abdominal_effort abdomen abdo addome adddome rip_abdomen",
+    "co2": "carbon_dioxide capnogram co2 capnography",
+    "ecg": "ecg electrocardiogram ecg_ii lead_ii ecg_lead_ii ekg",
     "ppg": "ppg pleth photoplethysmograph pulse cardiac",
     "spo2": "oxygen_saturation spo2 sao2",
     "trigger": "trigger volume_trigger scanner_trigger",
@@ -104,6 +111,7 @@ class Results:
     def __init__(self):
         self.cells = defaultdict(list)
         self.rows = []
+        self.errors = defaultdict(list)
 
     def add(self, ds, label, metric, unit, num, den):
         if den > 0 and np.isfinite(num) and pd.notna(unit):
@@ -145,7 +153,40 @@ class Results:
                 )
             )
 
+    def timings(self, ds, label, unit, refs, preds):
+        # Point references have no duration. Retain individual matched errors for the pooled median.
+        refs, preds = np.asarray(refs, float), np.asarray(preds, float)
+        ir, ip = np.flatnonzero(np.isfinite(refs)), np.flatnonzero(np.isfinite(preds))
+        left, right = match_events(
+            np.repeat(refs[ir, None], 2, axis=1), np.repeat(preds[ip, None], 2, axis=1), tolerance=0.5
+        )
+        self.add(ds, label, "precision", unit, len(left), len(ip))
+        self.add(ds, label, "recall", unit, len(left), len(ir))
+        self.add(ds, label, "f1", unit, 2 * len(left), len(ir) + len(ip))
+        left, right = ir[left], ip[right]
+        errors = 1000 * abs(refs[left] - preds[right])
+        self.add(ds, label, "mean_absolute_onset_error_ms", unit, errors.sum(), len(errors))
+        if len(errors):
+            self.errors[ds, label].append((unit, errors))
+        return left, right
+
+    def merge(self, other):
+        for key, records in other.cells.items():
+            self.cells[key].extend(records)
+        for key, records in other.errors.items():
+            self.errors[key].extend(records)
+
     def finish(self):
+        for (ds, label), records in self.errors.items():
+            errors = np.concatenate([v for _, v in records])
+            self.row(
+                ds,
+                label,
+                "median_absolute_onset_error_ms",
+                np.median(errors),
+                len({unit for unit, _ in records}),
+                len(errors),
+            )
         for (ds, label, metric), records in self.cells.items():
             self.row(
                 ds,
@@ -214,40 +255,51 @@ def discovery_subjects(path):
     return set(subjects[split[arm].str.strip().str.lower() == "discovery"])
 
 
-def hcp_scores(run, belt, result, onsets, rating, template, results, rankings):
+def hcp_scores(run, belt, result, onsets, rating, template, results, rankings, backend):
     x, fs, start = belt
-    if not np.isfinite(x).all():
-        return
-    base = respiratory_baseline(x, fs, template)
+    base = respiratory_baseline(x, fs, template) if np.isfinite(x).all() else None
     both = {}
     for pattern, (kind, tol) in KINDS.items():
         key = "sigh_score" if pattern == "deep_breath" else "burst_score"
         score = result.scores[key]
         scorable = score is not None and np.isfinite(score)
-        if rating is not None:
-            results.add("hcp", pattern, "paired_rated_run_coverage", run.participant_id, int(scorable), 1)
-        anchors_n = onsets.event_class.eq(pattern).sum()
-        results.add(
-            "hcp",
-            pattern,
-            "paired_timestamp_coverage",
-            run.participant_id,
-            int(scorable) * anchors_n,
-            anchors_n,
-        )
-        if not scorable:
-            continue
-        trace = base[f"{pattern}_prob"]
-        # Operational event conversion for continuous priors, fixed before scoring.
-        med = np.median(trace)
-        floor = 0 if pattern == "deep_breath" else max(1e-8, med + 3 * 1.4826 * np.median(abs(trace - med)))
-        peaks, _ = signal.find_peaks(
-            trace, height=np.nextafter(floor, np.inf), distance=max(1, round(tol / TR))
-        )
-        predictions = {
-            "neuroresp": (calls(result, kind).onset_s.to_numpy(), score),
-            "lynch_belt": (start + base["time_s"][peaks], np.maximum(0, trace).mean()),
-        }
+        predictions = {}
+        if scorable:
+            predictions[backend] = (calls(result, kind).onset_s.to_numpy(), score)
+        if base is not None:
+            trace = base[f"{pattern}_prob"]
+            med = np.median(trace)
+            floor = (
+                0 if pattern == "deep_breath" else max(1e-8, med + 3 * 1.4826 * np.median(abs(trace - med)))
+            )
+            peaks, _ = signal.find_peaks(
+                trace, height=np.nextafter(floor, np.inf), distance=max(1, round(tol / TR))
+            )
+            predictions["lynch_belt"] = (start + base["time_s"][peaks], np.maximum(0, trace).mean())
+        for method in (backend, "lynch_belt"):
+            n_anchors = onsets.event_class.eq(pattern).sum()
+            results.add(
+                "hcp",
+                f"{pattern} / {method}",
+                "aligned_anchor_coverage",
+                run.participant_id,
+                n_anchors * int(method in predictions),
+                n_anchors,
+            )
+            if rating is not None:
+                results.add(
+                    "hcp",
+                    f"{pattern} / {method}",
+                    "rated_run_coverage",
+                    run.participant_id,
+                    int(method in predictions),
+                    1,
+                )
+        paired_rating = rating is not None and len(predictions) == 2
+        if paired_rating:
+            prefix = "deep" if pattern == "deep_breath" else "burst"
+            jdp, cjl = (rating[f"{prefix}_rater{i}"] for i in (1, 2))
+            rankings.append((run.participant_id, pattern, "JDP (paired runs)", "CJL", cjl, jdp, bool(jdp)))
         for method, (times, index) in predictions.items():
             both[method, pattern] = times
             anchors = onsets.loc[onsets.event_class == pattern, "onset_s"].to_numpy()
@@ -255,7 +307,7 @@ def hcp_scores(run, belt, result, onsets, rating, template, results, rankings):
             results.add(
                 "hcp", f"{pattern} / {method}", "sensitivity", run.participant_id, len(hits), len(anchors)
             )
-            if rating is not None:
+            if paired_rating:
                 for col, name in [("rater1", "JDP"), ("rater2", "CJL"), ("consensus", "consensus")]:
                     prefix = "deep" if pattern == "deep_breath" else "burst"
                     rankings.append(
@@ -269,12 +321,22 @@ def hcp_scores(run, belt, result, onsets, rating, template, results, rankings):
                             bool(len(times)),
                         )
                     )
-        if rating is not None:
-            prefix = "deep" if pattern == "deep_breath" else "burst"
-            jdp, cjl = (rating[f"{prefix}_rater{i}"] for i in (1, 2))
-            rankings.append((run.participant_id, pattern, "JDP", "CJL", cjl, jdp, bool(jdp)))
     motion = onsets.loc[onsets.event_class == "motion", "onset_s"].to_numpy()
-    for method in ("neuroresp", "lynch_belt"):
+    if len(motion):
+        motion_calls = calls(result, "swallow_or_motion")
+        times = motion_calls.loc[motion_calls.subtype.str.contains("motion", na=False), "onset_s"].to_numpy()
+        hits, _ = match_events(
+            np.repeat(motion[:, None], 2, axis=1), np.repeat(times[:, None], 2, axis=1), 15
+        )
+        results.add(
+            "hcp",
+            f"motion / {backend}",
+            "motion_call_sensitivity",
+            run.participant_id,
+            len(hits),
+            len(motion),
+        )
+    for method in (backend, "lynch_belt"):
         if all((method, pat) in both for pat in KINDS):
             fp = sum(
                 any(np.any(abs(both[method, pat] - t) <= tol) for pat, (_, tol) in KINDS.items())
@@ -313,7 +375,7 @@ def holds(events):
     return np.asarray(blocks).reshape(-1, 2)
 
 
-def score_psg(events, predictions, night, results):
+def score_psg(events, predictions, night, results, backend="neuroresp"):
     parts = events.kind.str.lower().str.extract(r"^scorer(1[0-2]|[1-9]):(.*)$")
     annotated = parts[1].str.contains(r"apn[o]?ea|hypopn[o]?ea", na=False)
     scorers = {}
@@ -329,7 +391,7 @@ def score_psg(events, predictions, night, results):
     if len(off) and len(on):
         predictions = predictions[(predictions[:, 0] >= off.min()) & (predictions[:, 0] < on.max())]
     for i, refs in scorers.items():
-        results.compare("psg_ipa", f"neuroresp vs scorer {i}", night, refs, predictions)
+        results.compare("psg_ipa", f"{backend} vs scorer {i}", night, refs, predictions)
     for a, b in combinations(scorers, 2):
         ix, _ = match_events(scorers[a], scorers[b])
         results.add(
@@ -343,7 +405,7 @@ def score_psg(events, predictions, night, results):
     unique_votes = np.concatenate([union(v) for v in scorers.values()])
     for threshold in (4, 6, 9):
         results.compare(
-            "psg_ipa", f"neuroresp vs {threshold}/12", night, union(unique_votes, threshold), predictions
+            "psg_ipa", f"{backend} vs {threshold}/12", night, union(unique_votes, threshold), predictions
         )
 
 
@@ -370,7 +432,12 @@ def score_ucddb(events, result, unit, results, dual):
             "matched central/obstructive events",
             "dual_rip_accuracy",
             unit,
-            (pred.subtype.iloc[right].to_numpy()[eligible] == truth[eligible]).sum(),
+            (
+                pred.subtype.iloc[right]
+                .str.replace(r"_(?:apnoea|hypopnoea)$", "", regex=True)
+                .to_numpy()[eligible]
+                == truth[eligible]
+            ).sum(),
             eligible.sum(),
         )
     periodic = code.str.fullmatch(r"(?:pb|cs)(?: event)?") | labels[1].isin(["pb", "cs"])
@@ -432,35 +499,141 @@ def clock(wave):
     return start + np.arange(len(x)) / fs
 
 
-def run_detector(wave, sensor, extras=None):
-    from neuroresp.events import detect_events
+def run_detector(wave, sensor, backend, extras=None):
+    if backend == "phrenic":
+        from phrenic import annotate_respiration as annotate
+    else:
+        from neuroresp.events import detect_events as annotate
+    return annotate(wave[0], wave[1], time_s=clock(wave), sensor=sensor, **(extras or {}))
 
+
+def landmark_breaths(wave, sensor, backend):
+    x, fs, start = wave
+    if backend == "phrenic":
+        from phrenic import extract_landmarks
+
+        return extract_landmarks(x, fs, sensor=sensor, time_s=clock(wave)).breaths
+    if sensor == "capnogram":
+        from neuroresp.capno import analyse_capnogram
+
+        breaths = analyse_capnogram(x, fs, start_time_s=start)["breaths"]
+    else:
+        from neuroresp.airflow import analyse_airflow
+
+        breaths = analyse_airflow(x, fs, start_time=start, calibrated=True)["breaths"]
+    return breaths.assign(insp_start_s=breaths.start_s)
+
+
+def reference_sign(row):
+    evidence = str(getattr(row, "polarity_evidence", "")).lower()
+    if "unverified" in evidence or "unknown" in evidence:
+        return None
+    if re.search(r"inspiration negative|negative inspiration|expansion negative", evidence):
+        return -1
+    if re.search(r"inspiration positive|positive inspiration|expansion positive", evidence):
+        return 1
+    return None
+
+
+def score_polarity(ds, site, unit, wave, sensor, sign, cardiac, results, infer):
     x, fs, _ = wave
-    return detect_events(x, fs, time_s=clock(wave), sensor=sensor, **(extras or {}))
+    for mode, extra in [("waveform alone", {}), ("with ECG", cardiac)]:
+        if extra is None:
+            continue
+        decisions = []
+        for flip in (1, -1):
+            label = f"{site} / {mode} / {'native' if flip == 1 else 'inverted'}"
+            estimate = infer(flip * x, fs, time_s=clock(wave), sensor=sensor, **extra)
+            choice = estimate.polarity if estimate.status != "unknown" else None
+            decisions.append(choice)
+            results.add(ds, label, "coverage_pct", unit, 100 * int(choice is not None), 1)
+            results.add(ds, label, "reference_sign_coverage", unit, int(sign is not None), 1)
+            if sign is None or choice is None:
+                continue
+            correct = int(choice == sign * flip)
+            confidence = estimate.confidence
+            results.add(ds, label, "accuracy_among_resolved", unit, correct, 1)
+            results.add(ds, label, "confidence_brier_score", unit, (confidence - correct) ** 2, 1)
+            band = min(4, int(5 * confidence))
+            bin_label = f"{label} / confidence {band / 5:.1f}–{(band + 1) / 5:.1f}"
+            results.add(ds, bin_label, "observed_accuracy", unit, correct, 1)
+            results.add(ds, bin_label, "mean_confidence", unit, confidence, 1)
+        if None not in decisions:
+            results.add(
+                ds,
+                f"{site} / {mode}",
+                "opposite_sign_on_inversion",
+                unit,
+                int(decisions[0] == -decisions[1]),
+                1,
+            )
 
 
-def evaluate_run(root, run, channels, events, results, lookup, rankings):
-    from neuroresp.ppg import respiration_from_ppg
-
+def evaluate_run(root, run, channels, events, results, lookup, rankings, backend):
     ds, unit = run.dataset, run.participant_id
     rows = {str(c.standard_name).lower(): c for c in channels.itertuples()}
 
+    def channel(family):
+        return next((rows[name] for name in NAMES[family].split() if name in rows), None)
+
     def get(family):
-        for name in NAMES[family].split():
-            if name in rows:
-                return read_wave(root, rows[name])
-        return None
+        row = channel(family)
+        if row is None:
+            return None
+        x, fs, start = read_wave(root, row)
+        if family == "flow" and ds in {"canterbury", "cpap", "peep"}:
+            units = str(row.unit).lower().replace(" ", "")
+            factor = {"l/s": 1.0, "l/min": 1 / 60, "ml/s": 0.001}.get(units)
+            if factor is None:
+                raise ValueError("Unrecognised spirometry flow unit")
+            x *= factor * (reference_sign(row) or 1)
+        return x, fs, start
+
+    if ds in {"capnobase", "canterbury"}:
+        capno = ds == "capnobase"
+        primary = get("co2" if capno else "flow")
+        if primary is None:
+            return
+        breaths = landmark_breaths(primary, "capnogram" if capno else "airflow", backend)
+        labels = (
+            (("rater:co2_startinsp", "insp_start_s"), ("rater:co2_startexp", "exp_start_s"))
+            if capno
+            else (("publisher_inspiratory_index", "insp_start_s"),)
+        )
+        for label, column in labels:
+            refs = events.loc[events.kind == label, "onset_s"]
+            if len(refs):
+                results.timings(ds, label, unit, refs, breaths[column])
+        return
+
+    if ds in {"schumann", "fantasia"}:
+        if backend != "phrenic":
+            return
+        from phrenic import infer_polarity
+
+        belt, ecg = get("belt"), get("ecg")
+        if belt is None:
+            return
+        cardiac = None
+        if ecg is not None:
+            # Keep ECG on its native grid, aligned to the first respiratory sample.
+            grid = belt[2] + np.arange(int(np.ceil(len(belt[0]) * ecg[1] / belt[1]))) / ecg[1]
+            cardiac = {
+                "ecg": np.interp(grid, clock(ecg), ecg[0], left=np.nan, right=np.nan),
+                "ecg_fs": ecg[1],
+            }
+        score_polarity(
+            ds, "belt", unit, belt, "belt", reference_sign(channel("belt")), cardiac, results, infer_polarity
+        )
+        return
 
     if ds == "hcp":
         belt = get("belt")
         if belt is None:
             return
-        onsets, ratings, template = lookup
-        key = (str(unit).removeprefix("hcp_"), hcp_run_index(run.condition))
-        anchors = onsets[(onsets.subject_id == key[0]) & (onsets.run_index == key[1])]
-        rating = ratings.loc[key] if key in ratings.index else None
+        anchors, rating, template = lookup
         # Volume timestamps refer to scanner start. HARP v0.4 HCP belt time zero is recording start.
-        trigger = get("trigger")
+        trigger = get("trigger") if len(anchors) else None
         origin = None
         if trigger is not None:
             v, fs, t0 = trigger
@@ -479,16 +652,33 @@ def evaluate_run(root, run, channels, events, results, lookup, rankings):
                 len(group),
             )
         anchors = anchors.assign(onset_s=anchors.onset_s + origin) if origin is not None else anchors.iloc[:0]
-        hcp_scores(run, belt, run_detector(belt, "belt"), anchors, rating, template, results, rankings)
+        # Use a common anti-aliased belt grid for respiratory-only scores. Trigger edges use native samples.
+        ceiling = run.hcp_analysis_hz
+        if ceiling and belt[1] > ceiling and np.isfinite(belt[0]).all():
+            factor = int(np.ceil(belt[1] / ceiling))
+            belt = (signal.resample_poly(belt[0], 1, factor, padtype="line"), belt[1] / factor, belt[2])
+        hcp_scores(
+            run,
+            belt,
+            run_detector(belt, "belt", backend),
+            anchors,
+            rating,
+            template,
+            results,
+            rankings,
+            backend,
+        )
         return
     if ds in GROUPS["holds"]:
+        from neuroresp.ppg import respiration_from_ppg
+
         refs = holds(events)
         if not len(refs):
             return
         belt, ppg = get("belt"), get("ppg")
         predictions = {}
         if belt is not None:
-            predictions["belt"] = intervals(calls(run_detector(belt, "belt"), "pause_or_hold"))
+            predictions["belt"] = calls(run_detector(belt, "belt", backend), "pause_or_hold")
         if ppg is not None:
             x, fs, start = ppg
             try:
@@ -498,32 +688,66 @@ def evaluate_run(root, run, channels, events, results, lookup, rankings):
                     raise
             else:
                 derived = (series.respiration, series.sampling_rate_hz, series.time_s[0])
-                predictions["PPG-derived respiration"] = intervals(
-                    calls(run_detector(derived, "belt"), "pause_or_hold")
+                predictions["PPG-derived respiration"] = calls(
+                    run_detector(derived, "belt", backend), "pause_or_hold"
                 )
         for name, pred in predictions.items():
-            results.compare(ds, f"{name} vs cued hold", unit, refs, pred)
+            label = f"{name} vs cued hold"
+            _, right = results.compare(ds, label, unit, refs, intervals(pred))
+            subtype = pred.subtype.iloc[right]
+            insp = subtype.isin(["insp_hold", "flat_belt_insp_hold", "insp_pause"])
+            exp = subtype.isin(["exp_hold", "flat_belt_exp_hold", "exp_pause"])
+            for phase, mask in [("insp_hold", insp), ("exp_hold", exp), ("unclassified_hold", ~(insp | exp))]:
+                results.add(ds, label, f"matched_{phase}_fraction", unit, mask.sum(), len(right))
         if len(predictions) == 2:
-            results.compare(ds, "PPG-derived respiration vs belt", unit, *predictions.values())
+            results.compare(
+                ds, "PPG-derived respiration vs belt", unit, *(intervals(p) for p in predictions.values())
+            )
         return
     flow, chest, abdomen = get("flow"), get("chest"), get("abdomen")
     if ds in GROUPS["spirometry"]:
-        if any(w is None for w in (flow, chest, abdomen)):
+        if flow is None or not np.isfinite(flow[0]).any():
             return
         grid = clock(flow)
-        stacks = [np.interp(grid, clock(w), w[0], left=np.nan, right=np.nan) for w in (chest, abdomen)]
-        common = np.isfinite(flow[0]) & np.isfinite(stacks).all(axis=0)
-        if not common.any():
-            return
-        ref = run_detector((np.where(common, flow[0], np.nan), *flow[1:]), "airflow")
-        for site, wave in zip(("chest", "abdomen"), stacks):
-            pred = run_detector((np.where(common, wave, np.nan), *flow[1:]), "rip")
+        ref = run_detector(flow, "airflow", backend)
+        results.add(ds, "airflow", "breaths_per_recording", unit, len(ref.breaths), 1)
+        for kind in ("sigh", "tapering_burst", "pause_or_hold"):
+            results.add(ds, f"airflow / {kind}", "calls_per_recording", unit, len(calls(ref, kind)), 1)
+        for site, displacement in [("chest", chest), ("abdomen", abdomen)]:
+            if displacement is None:
+                continue
+            wave = np.interp(grid, clock(displacement), displacement[0], left=np.nan, right=np.nan)
+            common = np.isfinite(flow[0]) & np.isfinite(wave)
+            if not common.any():
+                continue
+            pair_ref = (
+                ref
+                if np.array_equal(common, np.isfinite(flow[0]))
+                else run_detector((np.where(common, flow[0], np.nan), *flow[1:]), "airflow", backend)
+            )
+            rip = (np.where(common, wave, np.nan), *flow[1:])
+            # The displacement channels measure circumference in mm (positive expansion).
+            if backend == "phrenic":
+                from phrenic import infer_polarity
+
+                sign = reference_sign(channel(site)) or 1
+                score_polarity(ds, site, unit, rip, "rip", sign, None, results, infer_polarity)
+                pred = run_detector(rip, "rip", backend, {"polarity": sign})
+                rb, pb = pair_ref.landmarks.breaths, pred.landmarks.breaths
+                label = f"{site} RIP vs airflow"
+                left, right = results.timings(ds, label, unit, rb.insp_start_s, pb.insp_start_s)
+                for col in ("peak_dwell_s", "trough_dwell_s"):
+                    diff = rb[col].to_numpy(float)[left] - pb[col].to_numpy(float)[right]
+                    valid = np.isfinite(diff)
+                    results.add(ds, label, f"{col}_mae_ms", unit, 1000 * abs(diff[valid]).sum(), valid.sum())
+            else:
+                pred = run_detector(rip, "rip", backend)
             for kind in ("sigh", "tapering_burst", "pause_or_hold"):
                 results.compare(
                     ds,
                     f"{site} RIP vs airflow / {kind}",
                     unit,
-                    intervals(calls(ref, kind)),
+                    intervals(calls(pair_ref, kind)),
                     intervals(calls(pred, kind)),
                 )
         return
@@ -539,8 +763,8 @@ def evaluate_run(root, run, channels, events, results, lookup, rankings):
         primary = (signal.resample_poly(x, 1, factor), fs / factor, start)
     time = clock(primary)
     aux = {}
-    if chest is not None and abdomen is not None:
-        for name, wave in [("rip_chest", chest), ("rip_abdomen", abdomen)]:
+    for name, wave in [("rip_chest", chest), ("rip_abdomen", abdomen)]:
+        if chest is not None and abdomen is not None:
             aux[name] = np.interp(time, clock(wave), wave[0], left=np.nan, right=np.nan)
     sat = get("spo2")
     if sat is not None:
@@ -559,18 +783,18 @@ def evaluate_run(root, run, channels, events, results, lookup, rankings):
             upsample_hz=primary[1],
         )
         primary = (q["flow"], primary[1], start)
+        if backend == "neuroresp":
+            aux.update(breaths=q["breaths"], summary=q["summary"])
         aux.update(
-            breaths=q["breaths"],
-            summary=q["summary"],
             clip_mask=q["masks"]["rail_clipped"],
             loose_mask=q["masks"]["flatline"],
         )
         sensor = "airflow"
-    result = run_detector(primary, sensor, aux)
+    result = run_detector(primary, sensor, backend, aux)
     if ds == "psg_ipa":
-        score_psg(events, intervals(calls(result, "apnoea_hypopnoea")), run.run_id, results)
+        score_psg(events, intervals(calls(result, "apnoea_hypopnoea")), run.run_id, results, backend)
     elif ds == "ucddb":
-        score_ucddb(events, result, unit, results, "rip_chest" in aux)
+        score_ucddb(events, result, unit, results, "rip_chest" in aux and "rip_abdomen" in aux)
     else:
         score_cap(events, result, unit, results)
 
@@ -608,10 +832,37 @@ def load_lynch(root):
     return s1, rated, template if template.exists() else None
 
 
-def benchmark(root, datasets, lookup, discovery, limit, hcp_limit=0):
+def score_run(task):
+    root, run, channels, events, lookup, backend = task
+    results, rankings = Results(), []
+    evaluate_run(root, run, channels, events, results, lookup, rankings, backend)
+    return results, rankings
+
+
+def benchmark(
+    root,
+    datasets,
+    lookup,
+    discovery,
+    limit,
+    hcp_limit=0,
+    workers=1,
+    backend="phrenic",
+    polarity_references=None,
+    hcp_analysis_hz=50,
+):
     results, rankings, status = Results(), [], {}
-    with archive(root) as con:
+    with ExitStack() as stack:
+        con = stack.enter_context(archive(root))
+        pool = (
+            stack.enter_context(ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")))
+            if workers > 1
+            else None
+        )
         for ds in datasets:
+            if ds in {"schumann", "fantasia"} and backend == "neuroresp":
+                status[ds] = "neuroresp has no unknown-polarity inference for these comparisons"
+                continue
             if ds == "hcp" and lookup is None:
                 status[ds] = "Lynch reference files not supplied"
                 continue
@@ -689,12 +940,36 @@ def benchmark(root, datasets, lookup, discovery, limit, hcp_limit=0):
                 "FROM events e JOIN selected_runs USING(run_id) WHERE duration_s >= 0"
             ).df()
             con.unregister("selected_runs")
+            if polarity_references is not None and ds in {"schumann", "fantasia"}:
+                channels = channels.merge(
+                    polarity_references, on=["run_id", "channel"], how="left", validate="one_to_one"
+                )
+                for sign, evidence in ((1, "inspiration positive"), (-1, "inspiration negative")):
+                    channels.loc[channels.reference_polarity == sign, "polarity_evidence"] = evidence
             cg, eg = channels.groupby("run_id"), events.groupby("run_id")
+            tasks = []
             for run in runs.itertuples():
                 if run.run_id not in cg.groups:
                     continue
                 ev = eg.get_group(run.run_id) if run.run_id in eg.groups else events.iloc[:0]
-                evaluate_run(root, run, cg.get_group(run.run_id), ev, results, lookup, rankings)
+                run_lookup = None
+                if ds == "hcp":
+                    key = (str(run.participant_id).removeprefix("hcp_"), run.run_index)
+                    anchors = onset[(onset.subject_id == key[0]) & (onset.run_index == key[1])]
+                    run_lookup = anchors, rated.loc[key] if key in rated.index else None, lookup[2]
+                # pandas itertuples classes are not picklable. Send only necessary run metadata.
+                info = SimpleNamespace(
+                    dataset=ds,
+                    run_id=run.run_id,
+                    participant_id=run.participant_id,
+                    hcp_analysis_hz=hcp_analysis_hz,
+                    first_sample_to_scan_start_s=getattr(run, "first_sample_to_scan_start_s", None),
+                )
+                tasks.append((root, info, cg.get_group(run.run_id), ev, run_lookup, backend))
+            scored = pool.map(score_run, tasks, chunksize=1) if pool else map(score_run, tasks)
+            for part, ranked in scored:
+                results.merge(part)
+                rankings.extend(ranked)
     if rankings:
         ranking_metrics(
             results,
@@ -713,7 +988,7 @@ def synthetic(root, datasets):
     """A small disposable HARP edition using the same waveform reader and scorers as real data."""
     runs, channels, events, anchors, ratings = [], [], [], [], []
     for ds in datasets:
-        for i in range(12 if ds in {"hcp", *GROUPS["holds"]} else 4):
+        for i in range(12 if ds in {"hcp", *GROUPS["holds"], *GROUPS["landmarks"]} else 4):
             person = f"{ds}_fixture{i}"
             rid = f"psg_ipa_SN{i + 1}" if ds == "psg_ipa" else person
             condition = "rfMRI_REST1_LR" if ds == "hcp" else "breathhold" if ds in GROUPS["holds"] else "rest"
@@ -732,12 +1007,22 @@ def synthetic(root, datasets):
                 "abdominal_effort": belt,
                 "oxygen_saturation": 97 + 0 * belt,
             }
+            if ds == "capnobase":
+                physical["carbon_dioxide"] = 40 / (1 + np.exp(8 * np.cos(2 * np.pi * (t / 4 + i / 20))))
+            if ds in {"schumann", "fantasia"}:
+                # Heart rate accelerates during inspiratory expansion.
+                phase = np.cumsum(1.1 + 0.12 * np.cos(2 * np.pi * (t / 4 + i / 20))) / fs
+                physical["ecg"] = np.exp(-(((phase % 1 - 0.5) / 0.07) ** 2))
+            if ds == "peep":
+                physical["airflow"] = (physical["airflow"] + 0.5) * 60
             if ds == "hcp":
                 physical["trigger"] = (np.mod(t, TR) < 0.08).astype(float)
             filename = f"{rid}.parquet"
             pd.DataFrame(physical).to_parquet(root / filename, index=False)
             for name in physical:
-                channels.append((rid, name, name, fs, start, filename, 1.0, 0.0, None))
+                unit = ("L/min" if ds == "peep" else "L/s") if name == "airflow" else "a.u."
+                sign = "inspiration positive" if name in {"respiratory_belt", "airflow"} else None
+                channels.append((rid, name, name, fs, start, filename, 1.0, 0.0, None, unit, sign))
             if ds == "hcp":
                 anchors.extend(
                     [
@@ -749,6 +1034,16 @@ def synthetic(root, datasets):
                 for name in ("burst", "deep"):
                     r.update({f"{name}_rater1": i % 2, f"{name}_rater2": i % 2, f"{name}_consensus": i % 2})
                 ratings.append(r)
+            elif ds in {"capnobase", "canterbury"}:
+                marks = (
+                    [("rater:co2_startinsp", 3.0), ("rater:co2_startexp", 1.0)]
+                    if ds == "capnobase"
+                    else [("publisher_inspiratory_index", 3.0)]
+                )
+                for label, phase_s in marks:
+                    events.extend(
+                        (rid, label, time, 0.0) for time in np.arange(phase_s - i / 5, 149, 4) if time >= 0
+                    )
             elif ds in GROUPS["holds"]:
                 events.append((rid, "hold_ons", 75.0, 15.0))
             elif ds == "psg_ipa":
@@ -774,6 +1069,8 @@ def synthetic(root, datasets):
                 "scale",
                 "offset",
                 "missing_code",
+                "unit",
+                "polarity_evidence",
             ],
         ),
         ("events", events, ["run_id", "kind", "onset_s", "duration_s"]),
@@ -790,11 +1087,12 @@ def synthetic(root, datasets):
 
 METHODS = """Lynch and Power comparisons use initial REST1 LR/RL, then REST2 LR/RL. Table S1 time is TR × 0.72 s relative to the scanner origin from the volume trigger train or documented scan offset.
 Sensitivity uses one-to-one onset matches within 15 s for deep breaths and 25 s for bursts. Motion specificity is
-the fraction of marked motion events with neither respiratory call. It does not estimate specificity in all quiet time.
+the fraction of marked motion events with neither respiratory call. Motion-call sensitivity uses a 15-s onset window. It does not estimate specificity in all quiet time.
+Continuous HCP belts share an anti-aliased analysis grid for both systems. Gapped belts retain native samples.
 The belt baseline uses peaks of the positive deep-breath prior and burst covariance peaks above the within-run
 median plus three scaled MADs (floor 1e-8). These event thresholds are benchmark choices. Run scores are mean
-positive prior or neuroresp's supplied score. Kappa uses any event as run-positive. Comparisons use paired
-scorable runs. Consensus uses concordant ratings for binary metrics and both votes for Spearman correlation.
+positive prior or the annotator's supplied score. Kappa uses any event as run-positive. Run rankings use the same
+scorable runs for both systems. Human agreement is reported on those runs and the full eligible Figure 4 panel. Consensus uses concordant ratings for binary metrics and both votes for Spearman correlation.
 The published BOLD-dependent participant AUCs are excluded from all detector comparisons.
 
 Interval matches maximise one-to-one matches with intersection/union ≥ 0.30. Precision, recall and F1 pool event
@@ -804,6 +1102,12 @@ The PSG-IPA respiratory task contains five of the twenty recordings. Continuous 
 simultaneous votes from distinct manual scorers. Human F1 pools all 66 scorer pairs. UCDDB subtype accuracy
 includes unclassified predictions on matched central and obstructive events. CAP enrichment divides observed
 onsets by expected onsets given observable time in each night's arousal windows (both flanks 5 s).
+Landmark F1 uses one-to-one onset matches within 500 ms. Mean and median absolute timing errors pool matched
+landmarks in milliseconds. Peak and trough dwell duration errors use the same matched breaths. Hold phase
+fractions describe matched cue intervals. Polarity coverage includes abstentions in its denominator. Accuracy
+and confidence calibration use resolved estimates with independently known signs. Native and inverted copies
+are reported separately. For CPAP/PEEP increasing circumference represents expansion. Other belts require
+documented orientation. ECG is aligned on its native sample grid. Confidence bins have width 0.2.
 DUA metrics require at least ten distinct contributing participants. For public PSG-IPA, units are nights.
 Absent cells have insufficient support or an undefined denominator. n_observations counts run summaries (individual references for selection coverage),
 or run/pair contributions for human inter-rater F1."""
@@ -821,34 +1125,71 @@ def main(argv=None):
     parser.add_argument(
         "--max-per-cohort",
         type=int,
-        help="Explicit limit per dataset (0 = all). Default: full HCP panel and 60 runs per other dataset.",
+        default=60,
+        help="Maximum non-HCP runs per dataset (default 60, 0 = all).",
+    )
+    parser.add_argument("--backend", choices=["phrenic", "neuroresp"], default="phrenic")
+    parser.add_argument("--hcp-max-runs", type=int, default=0, help="HCP panel cap (default 0 = all)")
+    parser.add_argument(
+        "--hcp-analysis-hz",
+        type=int,
+        default=50,
+        help="Upper analysis rate for continuous HCP belts (default 50 Hz; 0 = native)",
+    )
+    parser.add_argument("--workers", type=int, default=8, help="Concurrent per-recording workers")
+    parser.add_argument(
+        "--polarity-reference-csv",
+        type=Path,
+        help="Independent sign references, columns run_id, channel, reference_polarity (+1/-1)",
     )
     parser.add_argument("--synthetic", action="store_true")
     args = parser.parse_args(argv)
     groups = list(GROUPS) if args.cohorts == "all" else args.cohorts.split(",")
-    if set(groups) - GROUPS.keys() or (args.max_per_cohort is not None and args.max_per_cohort < 0):
-        parser.error("Invalid cohort list or negative run limit")
+    if (
+        set(groups) - GROUPS.keys()
+        or min(args.max_per_cohort, args.hcp_max_runs, args.hcp_analysis_hz) < 0
+        or args.workers < 1
+    ):
+        parser.error("Invalid cohort list, run limit or worker count")
     if not args.synthetic and not args.harp_dir:
         parser.error("--harp-dir is required for human data")
     datasets = list(dict.fromkeys(ds for g in groups for ds in GROUPS[g]))
     discovery = discovery_subjects(args.hcp_split_csv) if args.hcp_split_csv else None
-    limit = 60 if args.max_per_cohort is None else args.max_per_cohort
-    hcp_limit = args.max_per_cohort or 0
+    limit, hcp_limit = args.max_per_cohort, args.hcp_max_runs
+    refs = None
+    if args.polarity_reference_csv:
+        refs = pd.read_csv(
+            args.polarity_reference_csv,
+            usecols=["run_id", "channel", "reference_polarity"],
+            dtype={"run_id": str, "channel": str},
+        )
+        if refs.duplicated(["run_id", "channel"]).any() or not refs.reference_polarity.isin([1, -1]).all():
+            parser.error("Expected one independently established sign (+1 or -1) per reference channel")
+    options = {
+        "hcp_limit": hcp_limit,
+        "workers": args.workers,
+        "backend": args.backend,
+        "polarity_references": refs,
+        "hcp_analysis_hz": args.hcp_analysis_hz,
+    }
     if args.synthetic:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             lookup = synthetic(root, datasets)
-            table, status = benchmark(root, datasets, lookup, discovery, limit, hcp_limit)
+            table, status = benchmark(root, datasets, lookup, discovery, limit, **options)
     else:
         lookup = load_lynch(args.lynch_dir) if args.lynch_dir and "hcp" in datasets else None
-        table, status = benchmark(args.harp_dir, datasets, lookup, discovery, limit, hcp_limit)
+        table, status = benchmark(args.harp_dir, datasets, lookup, discovery, limit, **options)
     summary = {
         "mode": "synthetic" if args.synthetic else "human",
         "datasets": status,
         "hcp_split": "discovery" if discovery is not None else "all eligible",
         "burst_template": ("published" if lookup[2] else "analytic") if lookup else None,
+        "backend": args.backend,
+        "workers": args.workers,
         "max_non_hcp_runs": limit,
         "max_hcp_runs": hcp_limit,
+        "hcp_analysis_hz_ceiling": args.hcp_analysis_hz,
         "min_n_dua": 10,
         "metrics": table.to_dict("records"),
     }
@@ -862,7 +1203,7 @@ def main(argv=None):
         "",
         METHODS,
         "",
-        f"Burst template: {summary['burst_template']}. HCP split: {summary['hcp_split']}.",
+        f"HCP belt analysis: {str(args.hcp_analysis_hz) + ' Hz ceiling' if args.hcp_analysis_hz else 'native rate'}. Annotator: {args.backend}. Burst template: {summary['burst_template']}. HCP split: {summary['hcp_split']}.",
         "",
         *(f"- {ds}: {state}" for ds, state in status.items()),
         "",
