@@ -6,10 +6,6 @@ from neuroresp.types import Acquisition, DenoiseDesign, ExtractionResult, RespSe
 
 __version__ = "0.4.0"
 _modules = {
-    "EventResult": "events",
-    "annotate_breaths": "events",
-    "detect_events": "events",
-    "to_harp_event_tables": "events",
     "denoise_fnirs": "fnirs",
     "respiration_from_fnirs": "fnirs",
     "load_snirf": "fnirs",
@@ -51,14 +47,12 @@ __all__ = [
     "Acquisition",
     "BeltStateConfig",
     "DenoiseDesign",
-    "EventResult",
     "ExtractionResult",
     "RespSeries",
     "__version__",
     "aggregate_cohort",
     "analyse_airflow",
     "analyse_capnogram",
-    "annotate_breaths",
     "build_design",
     "build_etco2_confounds",
     "chpi_resp_qc",
@@ -66,7 +60,6 @@ __all__ = [
     "decensor",
     "denoise_fnirs",
     "denoise_nifti",
-    "detect_events",
     "discover_bids_runs",
     "displacement_to_ppb",
     "estimate_capno_delay",
@@ -91,7 +84,6 @@ __all__ = [
     "segment_breaths",
     "separate_polarities",
     "summarize_respiration",
-    "to_harp_event_tables",
     "track_breaths_from_motion",
 ]
 
