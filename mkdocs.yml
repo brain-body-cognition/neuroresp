@@ -12,11 +12,20 @@ theme:
     - scheme: default
       primary: custom
       accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
 extra:
   generator: false
 copyright: >-
   <a href="https://brain-body-cognition.github.io/">Brain, Body &amp; Cognition</a>
-  <a href="https://brain-body-cognition.github.io/papers/">Papers</a>
+  <a href="https://brain-body-cognition.github.io/papers/">papers</a>
   <a href="https://brain-body-cognition.github.io/phrenic/">phrenic</a>
   <a href="https://brain-body-cognition.github.io/neuroresp/">neuroresp</a>
   <a href="https://github.com/brain-body-cognition">GitHub</a>
@@ -44,4 +53,4 @@ nav:
       - phrenic breathing simulator: https://brain-body-cognition.github.io/phrenic/
   - HARP respiratory archive: https://huggingface.co/datasets/brain-body-cognition/harp-public
   - Brain, Body & Cognition: https://brain-body-cognition.github.io/
-  - Papers: https://brain-body-cognition.github.io/papers/
+  - papers: https://brain-body-cognition.github.io/papers/
