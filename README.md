@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/assets/logo.png" alt="neuroresp logo" width="460">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/assets/logos/neuroresp-lockup-dark.svg"><img src="https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/assets/logos/neuroresp-lockup-light.svg" height="52" alt="neuroresp"></picture>
 </p>
 
 <p align="center">
@@ -9,21 +9,20 @@
 <p align="center">
   <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-0d9488.svg" alt="License: MIT"></a>
   <a href="https://doi.org/10.5281/zenodo.24832244"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24832244.svg" alt="DOI"></a>
-  <img src="https://img.shields.io/badge/python-3.11%2B-1e293b.svg" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/BIDS-Physio-2563eb.svg" alt="BIDS Physio">
 </p>
 
 <p align="center">
-  <a href="https://brain-body-cognition.github.io/neuroresp/">Documentation</a> ·
-  <a href="https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/">Respiratory Motion Explainer</a> ·
-  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md">Scientific Approach</a> ·
-  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md">Comparisons &amp; Limits</a> ·
-  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/applications.md">Applications</a> ·
-  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md">Usage</a> ·
-  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/tutorials/index.md">Tutorials</a> ·
-  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md">Outputs &amp; QC</a> ·
-  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/faq.md">FAQ</a> ·
-  <a href="https://huggingface.co/datasets/brain-body-cognition/harp-public">HARP Archive</a> ·
+  <a href="https://brain-body-cognition.github.io/neuroresp/">Documentation</a> &nbsp;
+  <a href="https://brain-body-cognition.github.io/neuroresp/explainers/respiratory-motion/">Respiratory Motion Explainer</a> &nbsp;
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/approach.md">Scientific Approach</a> &nbsp;
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/comparisons.md">Comparisons &amp; Limits</a> &nbsp;
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/applications.md">Applications</a> &nbsp;
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/usage.md">Usage</a> &nbsp;
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/tutorials/index.md">Tutorials</a> &nbsp;
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md">Outputs &amp; QC</a> &nbsp;
+  <a href="https://github.com/brain-body-cognition/neuroresp/blob/main/docs/faq.md">FAQ</a> &nbsp;
+  <a href="https://huggingface.co/datasets/brain-body-cognition/harp-public">HARP Archive</a> &nbsp;
   <a href="https://github.com/brain-body-cognition/phrenic">phrenic (Forward Model)</a>
 </p>
 
@@ -75,7 +74,7 @@ Choose the command that matches your recording (each workflow is also available 
 
 ## Install
 
-Requires Python 3.11 or newer. The default fMRI solver uses only NumPy and SciPy with no external binaries.
+See the [package metadata](https://pypi.org/project/neuroresp/) for supported Python versions. The default fMRI solver uses only NumPy and SciPy with no external binaries.
 
 ```sh
 python -m pip install neuroresp
@@ -256,7 +255,7 @@ The documentation site is at [brain-body-cognition.github.io/neuroresp](https://
 - [Tutorials (Runnable Quarto Walkthroughs)](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/tutorials/index.md)
 - [Outputs and Quality Control](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/outputs.md)
 - [FAQ](https://github.com/brain-body-cognition/neuroresp/blob/main/docs/faq.md)
-- [HARP archive on Hugging Face](https://huggingface.co/datasets/brain-body-cognition/harp-public) · [Dataset adapters on GitHub](https://github.com/brain-body-cognition/harp)
+- [HARP archive on Hugging Face](https://huggingface.co/datasets/brain-body-cognition/harp-public), [Dataset adapters on GitHub](https://github.com/brain-body-cognition/harp)
 - [Companion forward simulator: `phrenic`](https://github.com/brain-body-cognition/phrenic) ([interactive browser simulator](https://brain-body-cognition.github.io/phrenic/))
 
 ## Key References
