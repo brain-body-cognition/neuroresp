@@ -1,4 +1,4 @@
-# neuroresp Documentation
+# neuroresp
 
 `neuroresp` extracts breathing waveforms, breath timing, and physiological nuisance regressors from neuroimaging and respiratory data. You can run it on raw 4D fMRI volumes, six-parameter head motion logs, continuous-wave fNIRS recordings, peripheral pulse oximeters (PPG), capnograms (expired CO₂), pneumatic belts, direct airway recordings (spirometry, pneumotachography, or nasal cannulas), chest ECG channels, or MEG head-position coils. Each command relies on signal physics and physiology without external training datasets. The recovered signals differ in what they measure: average rate, within-cycle phase, relative depth and rare deep breaths require separate validity checks. See the [measurement limits](comparisons.md#measurement-limits) before choosing a tracker for these quantities.
 

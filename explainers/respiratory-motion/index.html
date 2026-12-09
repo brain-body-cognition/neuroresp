@@ -15,16 +15,23 @@
   :root { --ink: #0b1e33; --muted: #586577; --paper: #ffffff; --brand: #01cfba; --accent: #007a70; --blue: #2f5f9e; --red: #c8423b; --line: #d8dde4; --panel: #f2f5f8; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 "IBM Plex Sans", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
-  .brand { background: var(--ink); border-bottom: 2px solid var(--brand); }
-  .brand-inner { max-width: 1320px; margin: 0 auto; padding: 9px 32px; display: flex; align-items: center; gap: 12px; }
-  .brand a { display: inline-flex; align-items: center; gap: 11px; color: #fff; text-decoration: none; font-weight: 500; font-size: 15px; letter-spacing: .01em; }
-  .brand a:hover { color: var(--brand); }
-  .brand img { width: 34px; height: 34px; display: block; }
+  .bbc-topbar { background: var(--ink); border-bottom: 2px solid var(--brand); color: #fff; }
+  .bbc-topbar-inner { max-width: 1320px; margin: 0 auto; padding: 10px 32px; display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; }
+  .bbc-brand-wrap { display: inline-flex; align-items: center; gap: 7px; font-size: 0.94rem; }
+  .bbc-brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 600; letter-spacing: -0.01em; }
+  .bbc-brand:hover { color: #fff; }
+  .bbc-brand img { width: 30px; height: 30px; display: block; flex-shrink: 0; }
+  .bbc-sep { color: rgba(255, 255, 255, 0.35); }
+  .bbc-series { color: #d9e0e7; text-decoration: none; font-weight: 400; }
+  .bbc-series:hover { color: #fff; }
+  .bbc-nav { display: inline-flex; align-items: center; gap: 8px 20px; font-size: 0.85rem; flex-wrap: wrap; }
+  .bbc-nav a { color: rgba(255, 255, 255, 0.78); text-decoration: none; font-weight: 500; transition: color 0.15s ease; }
+  .bbc-nav a:hover, .bbc-nav a.active, .bbc-nav a[aria-current="page"] { color: #fff; }
+  .bbc-nav a.active, .bbc-nav a[aria-current="page"] { font-weight: 600; }
   main { max-width: 1320px; margin: 0 auto; padding: 32px 32px 72px; }
   a { color: var(--accent); text-underline-offset: 3px; }
   a:hover { color: var(--ink); }
-  .back { font-size: 15px; margin: 0 0 14px; }
-  .sep { color: #9aa5b1; margin: 0 6px; }
+  .back { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; margin: 0 0 14px; }
   h1 { font-family: "Newsreader", Georgia, serif; font-weight: 600; font-size: clamp(34px, 4vw, 52px); line-height: 1.1; letter-spacing: -.02em; margin: 0 0 14px; }
   .subtitle { font-size: 19px; line-height: 1.4; color: var(--muted); margin: -4px 0 0; max-width: 64ch; }
   h2 { font-family: "Newsreader", Georgia, serif; font-weight: 600; font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
@@ -89,17 +96,31 @@
   }
   @media (max-width: 620px) {
     main { padding: 20px 18px 56px; }
-    .brand-inner { padding: 8px 18px; }
+    .bbc-topbar-inner { padding: 10px 18px; }
     .subtitle { font-size: 17px; }
     .slider input { width: 140px; }
   }
 </style>
 </head>
 <body>
-<div class="brand"><div class="brand-inner"><a href="https://github.com/brain-body-cognition" title="Brain–Body–Cognition on GitHub"><img src="assets/bbc-logo.png" alt="" width="34" height="34">Brain–Body–Cognition</a></div></div>
+<header class="bbc-topbar">
+  <div class="bbc-topbar-inner">
+    <div class="bbc-brand-wrap">
+      <a class="bbc-brand" href="https://brain-body-cognition.github.io/"><img src="assets/bbc-logo.png" alt="" width="30" height="30"><span>Brain, Body &amp; Cognition</span></a>
+      <span class="bbc-sep">/</span>
+      <a class="bbc-series" href="../../">neuroresp</a>
+    </div>
+    <nav class="bbc-nav" aria-label="Group links">
+      <a href="https://brain-body-cognition.github.io/papers/">Papers</a>
+      <a href="https://brain-body-cognition.github.io/phrenic/">phrenic</a>
+      <a class="active" aria-current="page" href="https://brain-body-cognition.github.io/neuroresp/">neuroresp</a>
+      <a href="https://github.com/brain-body-cognition">GitHub</a>
+    </nav>
+  </div>
+</header>
 <main>
 <header>
-  <p class="back"><a href="../../">neuroresp documentation</a><span class="sep">&middot;</span><a href="https://github.com/brain-body-cognition/neuroresp">GitHub</a><span class="sep">&middot;</span><a href="https://brain-body-cognition.github.io/phrenic/">phrenic simulator</a></p>
+  <p class="back"><a href="../../">neuroresp documentation</a><a href="https://github.com/brain-body-cognition/neuroresp">GitHub</a><a href="https://brain-body-cognition.github.io/phrenic/">phrenic web</a></p>
   <h1>Respiratory motion in fMRI</h1>
   <p class="subtitle">Why breathing shows up in fMRI motion logs and how to separate it from head movement</p>
 </header>

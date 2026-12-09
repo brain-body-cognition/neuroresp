@@ -27,19 +27,19 @@
   --md-code-bg-color: var(--bbc-panel);
   --md-code-fg-color: var(--bbc-navy);
   --md-typeset-table-color: rgba(11, 30, 51, 0.12);
-  --md-footer-bg-color: var(--bbc-navy);
-  --md-footer-bg-color--dark: #071526;
-  --md-footer-fg-color: #ffffff;
-  --md-footer-fg-color--light: rgba(255, 255, 255, 0.72);
-  --md-footer-fg-color--lighter: rgba(255, 255, 255, 0.5);
+  --md-footer-bg-color: #ffffff;
+  --md-footer-bg-color--dark: #ffffff;
+  --md-footer-fg-color: var(--bbc-navy);
+  --md-footer-fg-color--light: var(--bbc-muted);
+  --md-footer-fg-color--lighter: var(--bbc-muted);
 }
 
 [data-md-color-primary="custom"] {
-  --md-primary-fg-color: var(--bbc-navy);
-  --md-primary-fg-color--light: #1a3350;
-  --md-primary-fg-color--dark: #071526;
-  --md-primary-bg-color: #ffffff;
-  --md-primary-bg-color--light: rgba(255, 255, 255, 0.72);
+  --md-primary-fg-color: #ffffff;
+  --md-primary-fg-color--light: #ffffff;
+  --md-primary-fg-color--dark: #f2f5f8;
+  --md-primary-bg-color: var(--bbc-navy);
+  --md-primary-bg-color--light: var(--bbc-muted);
 }
 
 [data-md-color-accent="custom"] {
@@ -51,14 +51,37 @@
 
 body { -webkit-font-smoothing: antialiased; }
 
-/* Navy brand bar with the BBC mark and a teal rule, matching the simulator. */
-.md-header { box-shadow: none; border-bottom: 2px solid var(--bbc-teal); }
+/* Unified Brain, Body & Cognition group topbar above the light docs header. */
+.bbc-topbar { width: 100%; background: var(--bbc-navy); border-bottom: 2px solid var(--bbc-teal); color: #ffffff; font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif; }
+.bbc-topbar-inner { max-width: 61rem; margin: 0 auto; padding: 10px 0.8rem; display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; }
+.bbc-brand-wrap { display: inline-flex; align-items: center; gap: 7px; font-size: 0.78rem; }
+.bbc-brand { display: inline-flex; align-items: center; gap: 10px; color: #ffffff; text-decoration: none; font-weight: 600; letter-spacing: -0.01em; }
+.bbc-brand:hover { color: #ffffff; }
+.bbc-brand img { display: block; flex-shrink: 0; }
+.bbc-sep { color: rgba(255, 255, 255, 0.35); }
+.bbc-series { color: #d9e0e7; text-decoration: none; font-weight: 400; }
+.bbc-series:hover { color: #ffffff; }
+.bbc-nav { display: inline-flex; align-items: center; gap: 8px 20px; font-size: 0.7rem; flex-wrap: wrap; }
+.bbc-nav a { color: rgba(255, 255, 255, 0.78); text-decoration: none; font-weight: 500; transition: color 0.15s ease; }
+.bbc-nav a:hover, .bbc-nav a.active, .bbc-nav a[aria-current="page"] { color: #ffffff; }
+.bbc-nav a.active, .bbc-nav a[aria-current="page"] { font-weight: 600; }
+
+/* Clean white secondary docs header directly beneath the group bar. */
+.md-header { box-shadow: none; border-bottom: 1px solid var(--bbc-rule); background-color: #ffffff; color: var(--bbc-navy); }
 .md-header--shadow { box-shadow: none; }
-.md-header__button.md-logo { padding: 0.25rem; margin: 0.15rem 0.2rem 0.15rem 0.4rem; }
-.md-header__button.md-logo img { height: 1.9rem; width: 1.9rem; }
-.md-header__topic:first-child { font-weight: 500; letter-spacing: 0.01em; }
-.md-search__form { background-color: rgba(255, 255, 255, 0.1); }
-.md-search__form:hover { background-color: rgba(255, 255, 255, 0.16); }
+.md-header__button.md-logo { padding: 0.2rem; margin: 0.15rem 0.2rem 0.15rem 0.4rem; }
+.md-header__button.md-logo img { height: 1.55rem; width: auto; }
+.md-header__topic:first-child { font-family: "Newsreader", Georgia, serif; font-weight: 600; font-size: 1.1rem; letter-spacing: -0.015em; }
+.md-search__form { background-color: var(--bbc-panel); border: 1px solid var(--bbc-rule); border-radius: 4px; }
+.md-search__form:hover { background-color: #e8eef4; }
+.md-search__input { color: var(--bbc-navy); }
+.md-search__input::placeholder { color: var(--bbc-muted); }
+.md-search__icon { color: var(--bbc-muted); }
+.md-footer { border-top: 1px solid var(--bbc-rule); background-color: #ffffff; }
+.md-footer-meta { background-color: #ffffff; }
+.md-copyright { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--bbc-muted); }
+.md-copyright a { color: var(--bbc-teal-text); text-decoration: none; }
+.md-copyright a:hover { text-decoration: underline; }
 
 /* Editorial serif headings in navy. */
 .md-typeset h1, .md-typeset h2, .md-typeset h3, .md-typeset h4 {

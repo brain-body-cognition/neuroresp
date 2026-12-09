@@ -4,13 +4,22 @@ site_url: https://brain-body-cognition.github.io/neuroresp/
 repo_url: https://github.com/brain-body-cognition/neuroresp
 theme:
   name: material
+  custom_dir: docs/overrides
   font: false
-  logo: assets/logos/neuroresp-icon-dark.svg
+  logo: assets/logos/neuroresp-icon-light.svg
   favicon: assets/logos/neuroresp-icon-light.svg
   palette:
     - scheme: default
       primary: custom
       accent: custom
+extra:
+  generator: false
+copyright: >-
+  <a href="https://brain-body-cognition.github.io/">Brain, Body &amp; Cognition Group</a>
+  <a href="https://brain-body-cognition.github.io/papers/">Papers</a>
+  <a href="https://brain-body-cognition.github.io/phrenic/">phrenic</a>
+  <a href="https://brain-body-cognition.github.io/neuroresp/">neuroresp</a>
+  <a href="https://github.com/brain-body-cognition">GitHub</a>
 extra_css:
   - stylesheets/extra.css
 nav:
