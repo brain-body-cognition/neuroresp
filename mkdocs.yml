@@ -5,8 +5,8 @@ repo_url: https://github.com/brain-body-cognition/neuroresp
 theme:
   name: material
   font: false
-  logo: assets/bbc-logo.png
-  favicon: assets/bbc-logo.png
+  logo: assets/logos/neuroresp-icon-dark.svg
+  favicon: assets/logos/neuroresp-icon-light.svg
   palette:
     - scheme: default
       primary: custom
