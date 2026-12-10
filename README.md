@@ -159,7 +159,7 @@ neuroresp capno sub-01_task-rest_desc-gas_physio.tsv.gz --delay-s 1.5 --out deri
 
 ## Direct respiratory sensors, forward modelling, and archives
 
-- **Direct respiratory recordings & forward modelling:** For breath landmarks, pauses, events, AC-belt phase-lead checks, HTML quality reports, and mechanistic multi-sensor simulation, use our sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) (or explore respiratory physics in the browser with [phrenic web](https://brain-body-cognition.github.io/phrenic/)).
+- **Direct respiratory recordings & forward modelling:** For breath landmarks, pauses, events, AC-belt phase-lead checks, HTML quality reports, and mechanistic multi-sensor simulation, use our sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic) (or explore respiratory physics in the browser with [phrenic Lab](https://brain-body-cognition.github.io/phrenic/)).
 - **Harmonised datasets:** Multi-cohort respiratory physiology datasets live in [HARP](https://github.com/brain-body-cognition/harp) ([public dataset on Hugging Face](https://huggingface.co/datasets/brain-body-cognition/harp-public)).
 - **Full documentation, tutorials, benchmarks, and references:** [brain-body-cognition.github.io/neuroresp](https://brain-body-cognition.github.io/neuroresp/).
 
