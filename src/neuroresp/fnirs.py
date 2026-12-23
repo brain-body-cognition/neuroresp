@@ -221,7 +221,7 @@ def respiration_from_fnirs(
     weights = np.maximum(sci[use], 0.01) if good.any() else np.ones(use.sum())
     time = np.arange(len(x)) / fs_hz
     grid = np.arange(int(np.floor(time[-1] * output_fs)) + 1) / output_fs
-    ppg, hr = {}, None
+    ppg, hr, quality = {}, None, {}
     if good.any():
         card = np.average(cardiac[:, long[use]], weights=weights, axis=1)
         ppg, hr = _pulse_modulation(card, time, grid)
@@ -245,8 +245,13 @@ def respiration_from_fnirs(
     if native.std() < 1e-12:
         raise ValueError("No measurable optical waveform")
     od_scale = np.maximum(native.std(axis=0), 1e-12)
-    direct = np.linalg.svd((native / od_scale) * weights, full_matrices=False)[0][:, 0]
+    od_norm = native / od_scale
+    od_mean = np.average(od_norm, weights=weights, axis=1)
+    direct = np.linalg.svd(od_norm * weights, full_matrices=False)[0][:, 0]
+    if np.dot(direct, od_mean) < 0:
+        direct = -direct
     cues = {"od": np.interp(grid, time, direct)}
+    od_mean_grid = np.interp(grid, time, od_mean)
     if len(groups) >= 2 and distances_mm is not None:
         dist = np.asarray(distances_mm, float)
         if dist.size != len(idx):
@@ -263,21 +268,43 @@ def respiration_from_fnirs(
     if upper <= band_hz[0]:
         ppg, upper = {}, band_hz[1]
     rate = _rate({**cues, **ppg}, output_fs, (band_hz[0], upper))
+    nb_lo = max(0.8 * band_hz[0], rate - 0.10)
+    nb_hi = min(0.48 * output_fs, upper + 0.05, rate + 0.12)
     timed = {}
     for name, values in (ppg or cues).items():
-        nb = _band(
-            values,
-            output_fs,
-            max(0.8 * band_hz[0], rate - 0.10),
-            min(0.48 * output_fs, upper + 0.05, rate + 0.12),
-        )
+        nb = _band(values, output_fs, nb_lo, nb_hi)
         timed[name] = nb / nb.std()
     wave = next(iter(timed.values())).copy()
-    confidence, polarity = 0.0, "false"
-    if "rsa" in timed and orient_polarity:
-        sign, confidence = _orient(wave, timed["rsa"], output_fs, rate)
-        wave *= sign
-        polarity = "approximate" if confidence >= 0.20 else "ambiguous"
+    confidence, polarity, polarity_source = 0.0, "false", "none"
+    if orient_polarity:
+        if "rsa" in timed:
+            sign, confidence = _orient(wave, timed["rsa"], output_fs, rate)
+            wave *= sign
+            polarity = "approximate" if confidence >= 0.20 else "ambiguous"
+            polarity_source = "rsa"
+        elif "amplitude" in timed:
+            # Negative intrathoracic pressure during spontaneous inspiration
+            # lowers left-ventricular preload and arterial pulse height (RIAV).
+            wave = -timed["amplitude"].copy()
+            q = quality["amplitude"]
+            floor = max(q["sampling_floor"], q["noise_floor"])
+            confidence = float(np.clip(1.0 - floor / max(q["rms"], np.finfo(float).eps), 0, 1))
+            polarity = "approximate" if q["strong"] and confidence >= 0.20 else "ambiguous"
+            polarity_source = "riav"
+        elif "od" in timed:
+            # Thoracic suction during spontaneous inspiration accelerates cranial
+            # venous drainage, lowering optical density (-OD = inspiration-up).
+            # Project onto the global narrowband mean OD and guard against both
+            # localized PC1 artifacts and <=0.16 Hz Mayer/baroreflex phase rotation.
+            nb_mean = _band(od_mean_grid, output_fs, nb_lo, nb_hi)
+            r_global = float(np.corrcoef(wave, nb_mean)[0, 1]) if nb_mean.std() > 1e-12 else 0.0
+            if np.isfinite(r_global) and r_global != 0.0:
+                wave *= -np.sign(r_global)
+                confidence = float(np.clip(abs(r_global), 0.0, 1.0))
+                polarity = "approximate" if rate > 0.16 and confidence >= 0.50 else "ambiguous"
+            else:
+                polarity = "ambiguous"
+            polarity_source = "optical_od"
     for other in list(timed.values())[1:]:
         wave += other if np.dot(wave, other) >= 0 else -other
     wave /= len(timed)
@@ -294,6 +321,7 @@ def respiration_from_fnirs(
         "head_ppg_used": bool(ppg),
         "polarity_confidence": confidence,
         "polarity_known": polarity,
+        "polarity_source": polarity_source,
         "low_sampling_rate_warning": bool(fs_hz < 5),
         "f_resp_hz": rate,
     }

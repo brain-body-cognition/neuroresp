@@ -67,7 +67,7 @@ def _recover_span(x, fs, band, orient):
                 cue, FS_FEAT, max(band[0] * 0.8, rate * 0.60), min(upper + 0.05, rate * 1.5)
             )
             timed[name] = filtered / filtered.std()
-    confidence, polarity = 0.0, "false"
+    confidence, polarity, polarity_source = 0.0, "false", "none"
     if "amplitude" in timed and "rsa" in timed:
         sign, margin = _orient(timed["amplitude"], timed["rsa"], FS_FEAT, rate)
         # Align the cues before averaging. Only the RSA orientation carries
@@ -77,10 +77,22 @@ def _recover_span(x, fs, band, orient):
             wave *= sign
             confidence = float(np.clip(margin, 0, 1))
             polarity = "approximate" if confidence >= 0.20 else "ambiguous"
+            polarity_source = "rsa"
     else:
-        wave = next(iter(timed.values()))
-        if orient and "rsa" in timed:
-            polarity = "ambiguous"
+        cue_name, wave = next(iter(timed.items()))
+        if orient:
+            if cue_name == "amplitude":
+                # Negative intrathoracic pressure during spontaneous inspiration
+                # lowers left-ventricular preload and pulse height (RIAV).
+                wave = -wave
+                q = quality["amplitude"]
+                floor = max(q["sampling_floor"], q["noise_floor"])
+                confidence = float(np.clip(1.0 - floor / max(q["rms"], np.finfo(float).eps), 0, 1))
+                polarity = "approximate" if q["strong"] and confidence >= 0.20 else "ambiguous"
+                polarity_source = "riav"
+            elif cue_name == "rsa":
+                polarity = "ambiguous"
+                polarity_source = "rsa"
     return (
         grid,
         wave,
@@ -90,6 +102,7 @@ def _recover_span(x, fs, band, orient):
             "cues": list(timed),
             "polarity_known": polarity,
             "polarity_confidence": confidence,
+            "polarity_source": polarity_source,
         },
     )
 
@@ -103,8 +116,9 @@ def respiration_from_ppg(
     respiratory modulation exceeds the physical and spectral noise floors.
     Missing samples and flat signal losses split the recording. A span needs
     at least 24 seconds and 20 identifiable beats. No usable span raises
-    ValueError. Positive peaks are approximately end-inspiratory only when
-    the two independent cues support the RSA sign.
+    ValueError. With orient_polarity=True, positive peaks are approximately
+    end-inspiratory via RSA when both cues pass, or via inverted pulse
+    amplitude (-RIAV) when amplitude modulation passes without RSA.
     """
     x = np.asarray(signal, dtype=float)
     band = np.asarray(band_hz, dtype=float)
@@ -155,6 +169,8 @@ def respiration_from_ppg(
     observed = np.isfinite(wave)
     known = {s["polarity_known"] for s in spans}
     polarity = next(iter(known)) if len(known) == 1 else "ambiguous"
+    sources = {s["polarity_source"] for s in spans}
+    polarity_source = next(iter(sources)) if len(sources) == 1 else "mixed"
     qc = {
         "fs_hz": float(fs_hz),
         "pulse_quality_ok": True,
@@ -164,6 +180,7 @@ def respiration_from_ppg(
         "heart_rate_bpm": float(np.average([s["heart_rate_bpm"] for s in spans], weights=weights)),
         "polarity_confidence": min(s["polarity_confidence"] for s in spans),
         "polarity_known": polarity,
+        "polarity_source": polarity_source,
         "cues": sorted({name for s in spans for name in s["cues"]}),
     }
     t += start_time_s

@@ -96,11 +96,19 @@ def test_mayer_resistance_and_signed_onsets(fs):
 
 def test_direct_only_and_disabled_orientation():
     x = optical_run(cardiac=False)
-    _, _, qc = respiration_from_fnirs(x, 12.6, wavelengths_nm=WL)
-    assert not qc["head_ppg_used"] and qc["polarity_known"] == "false"
-    assert qc["polarity_confidence"] == 0
+    r, _, qc = respiration_from_fnirs(x, 12.6, wavelengths_nm=WL)
+    assert not qc["head_ppg_used"]
+    assert qc["polarity_known"] == "approximate"
+    assert qc["polarity_source"] == "optical_od"
+    assert qc["polarity_confidence"] > 0.95
+    # optical_run injects +sin into OD; physical -OD convention puts -sin positive.
+    assert np.corrcoef(r.respiration, -np.sin(2 * np.pi * 0.25 * r.time_s))[0, 1] > 0.9
+    _, _, qc_off = respiration_from_fnirs(x, 12.6, wavelengths_nm=WL, orient_polarity=False)
+    assert qc_off["polarity_known"] == "false" and qc_off["polarity_confidence"] == 0
+    assert qc_off["polarity_source"] == "none"
     _, _, qc = respiration_from_fnirs(optical_run(), 12.6, orient_polarity=False)
     assert qc["head_ppg_used"] and qc["polarity_known"] == "false"
+    assert qc["polarity_source"] == "none"
     with pytest.raises(ValueError, match="CV"):
         respiration_from_fnirs(-x, 12.6)
 
@@ -377,4 +385,57 @@ def test_subharmonic_guard_and_noisy_optode_standardisation():
     r, _, qc = respiration_from_fnirs(np.exp(-od), 4.76, wavelengths_nm=wl, distances_mm=dist)
     assert qc["f_resp_hz"] == pytest.approx(0.18, abs=0.015)
     assert abs(np.corrcoef(r.respiration, np.sin(2 * np.pi * 0.18 * r.time_s))[0, 1]) > 0.85
+
+
+def test_direct_optical_polarity_and_mayer_band_guard():
+    """Direct optical -OD locks inspiratory polarity above 0.16 Hz and flags <=0.16 Hz ambiguous."""
+    fs = 4.76
+    t = np.arange(0, 180, 1 / fs)
+    wl = np.array([690.0, 905.0] * 4)
+    dist = np.full(8, 32.0)
+
+    # Normal rate (0.26 Hz): cranial venous drainage lowers OD on inspiration (-resp in OD).
+    resp_norm = np.sin(2 * np.pi * 0.26 * t)
+    od_norm = np.column_stack([-0.003 * resp_norm * s for _ in range(4) for s in (0.9, 1.0)])
+    r_norm, _, qc_norm = respiration_from_fnirs(np.exp(-od_norm), fs, wavelengths_nm=wl, distances_mm=dist)
+    assert not qc_norm["head_ppg_used"]
+    assert qc_norm["polarity_known"] == "approximate"
+    assert qc_norm["polarity_source"] == "optical_od"
+    assert qc_norm["polarity_confidence"] > 0.95
+    assert np.corrcoef(r_norm.respiration, np.sin(2 * np.pi * 0.26 * r_norm.time_s))[0, 1] > 0.95
+
+    # Slow breathing (0.14 Hz <= 0.16 Hz Mayer/baroreflex rotation zone): mark ambiguous.
+    resp_slow = np.sin(2 * np.pi * 0.14 * t)
+    od_slow = np.column_stack([-0.003 * resp_slow * s for _ in range(4) for s in (0.9, 1.0)])
+    _, _, qc_slow = respiration_from_fnirs(np.exp(-od_slow), fs, wavelengths_nm=wl, distances_mm=dist)
+    assert qc_slow["f_resp_hz"] == pytest.approx(0.14, abs=0.015)
+    assert qc_slow["polarity_known"] == "ambiguous"
+    assert qc_slow["polarity_source"] == "optical_od"
+
+    # Opposed split-cap optical artefact (low PC1-to-mean coherence): mark ambiguous.
+    signs = [1.0, 1.0, -1.0, -1.0]
+    od_split = np.column_stack(
+        [0.003 * (sgn * resp_norm + 0.05 * np.cos(2 * np.pi * 0.26 * t)) * s for sgn in signs for s in (0.9, 1.0)]
+    )
+    _, _, qc_split = respiration_from_fnirs(np.exp(-od_split), fs, wavelengths_nm=wl, distances_mm=dist)
+    assert qc_split["polarity_known"] == "ambiguous"
+    assert qc_split["polarity_confidence"] < 0.50
+
+
+def test_head_ppg_riav_only_polarity():
+    """Head-PPG with RIAV but zero RSA (older-adult regime) recovers approximate inspiratory sign."""
+    fs = 12.6
+    t = np.arange(0, 160, 1 / fs)
+    resp = np.sin(2 * np.pi * 0.25 * t)
+    # Sharp constant-HR systolic pulse (no RSA), pulse height shrinks on inspiration.
+    phase = (1.10 * t) % 1
+    shape = np.exp(-(((phase - 0.17) / 0.09) ** 2)) + 0.53 * np.exp(-(((phase - 0.47) / 0.06) ** 2))
+    beat = (1 - 0.25 * resp) * shape
+    od = np.column_stack([gain * (-0.2 * resp + c * beat) for gain, c in ((0.002, 1.0), (0.003, 1.6), (0.004, 0.9), (0.005, 1.4))])
+    r, _, qc = respiration_from_fnirs(np.exp(-od), fs, wavelengths_nm=WL, distances_mm=DIST)
+    assert qc["head_ppg_used"]
+    assert qc["polarity_known"] == "approximate"
+    assert qc["polarity_source"] == "riav"
+    assert qc["polarity_confidence"] >= 0.20
+    assert np.corrcoef(r.respiration, np.sin(2 * np.pi * 0.25 * r.time_s))[0, 1] > 0.90
 

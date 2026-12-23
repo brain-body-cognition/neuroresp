@@ -151,3 +151,22 @@ def test_low_rate_optical_pulse_and_snirf_column_guards(tmp_path):
     np.testing.assert_allclose(sig, x)
     assert fs == pytest.approx(9.5) and start == pytest.approx(-0.105)
     assert meta["SelectedColumn"] == "nirs-physio_counts"
+
+
+@pytest.mark.parametrize("invert", [1, -1])
+def test_riav_only_polarity_without_rsa(invert):
+    """Amplitude-only pulse modulation (zero RSA) locks approximate inspiratory sign via -RIAV."""
+    fs, seconds = 50, 140
+    t = np.arange(fs * seconds) / fs
+    resp = np.sin(2 * np.pi * 0.25 * t)
+    phase = (1.10 * t) % 1  # constant HR -> no RSA
+    shape = np.exp(-(((phase - 0.17) / 0.09) ** 2)) + 0.53 * np.exp(-(((phase - 0.47) / 0.06) ** 2))
+    x = invert * (1 - 0.18 * resp) * shape
+    r, _, summary = respiration_from_ppg(x, fs)
+    assert summary["cues"] == ["amplitude"]
+    assert summary["polarity_known"] == "approximate"
+    assert summary["polarity_source"] == "riav"
+    assert summary["polarity_confidence"] >= 0.20
+    assert np.corrcoef(r.respiration, np.sin(2 * np.pi * 0.25 * r.time_s))[0, 1] > 0.90
+    _, _, off = respiration_from_ppg(x, fs, orient_polarity=False)
+    assert off["polarity_known"] == "false" and off["polarity_source"] == "none"
