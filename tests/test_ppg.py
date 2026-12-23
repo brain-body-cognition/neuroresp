@@ -126,3 +126,28 @@ def test_bids_cli_preserves_clock(tmp_path):
     assert cli_run([str(path), "--out", str(out), "--no-plot"]) == 0
     side = json.loads((out / "sub-test_task-rest_desc-ppg_physio.json").read_text())
     assert side["StartTime"] == load_resp_csv(out / "respiration.csv").time_s[0] == -8.5
+
+
+def test_low_rate_optical_pulse_and_snirf_column_guards(tmp_path):
+    h5py = pytest.importorskip("h5py")
+    x = pulse(fs=9.5, seconds=140, modulated=True)
+    resp, _, summary = respiration_from_ppg(x, 9.5, start_time_s=-0.105)
+    assert summary["f_resp_hz"] == pytest.approx(0.25, abs=0.015)
+    assert resp.time_s[0] == pytest.approx(-0.105)
+
+    snirf = tmp_path / "sub-01_task-rest_nirs.snirf"
+    with h5py.File(snirf, "w") as f:
+        n = f.create_group("nirs")
+        for idx, name in ((1, "nirs-physio_counts"), (2, "pleth")):
+            a = n.create_group(f"aux{idx}")
+            a["name"] = name
+            a["dataTimeSeries"] = x[:, None]
+            a["time"] = -0.105 + np.arange(len(x)) / 9.5
+    with pytest.raises(ValueError, match="--fs"):
+        _read_pulse(snirf, "aux1", 9.5)
+    with pytest.raises(ValueError, match="--column"):
+        _read_pulse(snirf, None, None)
+    sig, fs, start, meta = _read_pulse(snirf, "nirs-physio_counts", None)
+    np.testing.assert_allclose(sig, x)
+    assert fs == pytest.approx(9.5) and start == pytest.approx(-0.105)
+    assert meta["SelectedColumn"] == "nirs-physio_counts"

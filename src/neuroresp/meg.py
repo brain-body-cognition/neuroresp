@@ -162,7 +162,7 @@ def _local_rates(g, spans, hr_hz, f_resp):
     return min(rates), max(rates), shift, protect_passband
 
 
-def _modulation_quality(g, f_resp, quantisation):
+def _modulation_quality(g, f_resp, quantisation, *, fs=FS_FEAT):
     """Respiratory-band RMS relative to timing/morphology and broadband noise floors.
 
     Use the spectral neighbourhood of the selected peak (±2.4 breaths/min) before
@@ -175,15 +175,15 @@ def _modulation_quality(g, f_resp, quantisation):
     for key, floor in quantisation.items():
         y = g[key]
         segments = [y[s] for s in _observed_runs(np.isfinite(y)) if s.stop - s.start >= 4]
-        nfft = int(64 * FS_FEAT)
-        powers = [signal.welch(x, fs=FS_FEAT, nperseg=min(nfft, len(x)), nfft=nfft)[1]
+        nfft = round(64 * fs)
+        powers = [signal.welch(x, fs=fs, nperseg=min(nfft, len(x)), nfft=nfft)[1]
                   for x in segments]
         p = np.average(powers, axis=0, weights=[len(x) for x in segments])
-        f = np.fft.rfftfreq(nfft, 1 / FS_FEAT)
+        f = np.fft.rfftfreq(nfft, 1 / fs)
         peak = abs(f - f_resp) <= 0.04
         background = (f >= 0.07) & (f <= 0.60) & ~peak
-        rms = np.sqrt(p[peak].sum() * FS_FEAT / nfft)
-        noise = np.sqrt(np.median(p[background]) * peak.sum() * FS_FEAT / nfft)
+        rms = np.sqrt(p[peak].sum() * fs / nfft)
+        noise = np.sqrt(np.median(p[background]) * peak.sum() * fs / nfft)
         scale = abs(np.nanmedian(y))
         if scale == 0:
             scale = np.nanmax(abs(y))

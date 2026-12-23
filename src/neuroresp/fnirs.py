@@ -10,13 +10,14 @@ from scipy.interpolate import CubicSpline
 
 from . import __version__
 from ._fnirs_cli import cli_run
-from ._snirf import beer_lambert, load_snirf, optical_density
+from ._snirf import beer_lambert, load_snirf, load_snirf_pulse, optical_density
 from .breaths import segment_breaths, summarize_respiration
 from .denoise import build_design, orthogonalise_matrix
+from .meg import _modulation_quality
 from .signal import _events_and_rvt
 from .types import RespSeries
 
-__all__ = ["cli_run", "denoise_fnirs", "load_snirf", "respiration_from_fnirs"]
+__all__ = ["cli_run", "denoise_fnirs", "load_snirf", "load_snirf_pulse", "respiration_from_fnirs"]
 
 
 def _band(x, fs, lo, hi):
@@ -31,7 +32,7 @@ def _pulse_modulation(card, time, grid):
     f_c, p_c = signal.welch(pulse, 100.0, nperseg=nperseg, nfft=max(4096, 2 * nperseg))
     c_band = (f_c >= 0.65) & (f_c <= 2.5)
     hr_est = float(f_c[c_band][np.argmax(p_c[c_band])]) if c_band.any() else 1.1
-    min_dist = max(35, int(round(0.62 * 100.0 / max(hr_est, 0.55))))
+    min_dist = max(35, round(0.62 * 100.0 / max(hr_est, 0.55)))
     mad = 1.4826 * np.median(np.abs(pulse - np.median(pulse)))
     peaks, _ = signal.find_peaks(pulse, distance=min_dist, prominence=max(1.0 * mad, 1e-12))
     if len(peaks) < 20:
@@ -53,6 +54,39 @@ def _pulse_modulation(card, time, grid):
         mids = (times[1:] + times[:-1]) / 2
         cues["rsa"] = np.interp(grid, mids[keep], -rr[keep])
     return cues, 1 / median
+
+
+def _pulse_floors(card, fs_hz, hr_hz, cues, *, check_harmonic_fold=False):
+    """Physical peak-height and beat-timing discretisation floors for 100 Hz spline peaks."""
+    d2 = float(np.percentile(np.abs(np.diff(card, n=2)), 90))
+    # When the 3rd cardiac harmonic folds across fs into the [0.55, 0.45*fs] passband,
+    # spline interpolation cannot undo pre-sampling aliasing; retain raw-grid floors.
+    if check_harmonic_fold and (0.55 * fs_hz <= 3 * hr_hz or len(card) < 5):
+        amp_floor = d2 / 8
+        rsa_floor = max(0.005, 0.5 / fs_hz)
+    else:
+        d4 = float(np.percentile(np.abs(np.diff(card, n=4)), 90))
+        amp_floor = 5 / 384 * d4
+        rsa_floor = max(0.005, d4 / (24 * max(d2, np.finfo(float).eps) * fs_hz))
+    floors = {}
+    if "amplitude" in cues:
+        floors["amplitude"] = max(amp_floor, 0.004 * float(np.median(cues["amplitude"])))
+    if "rsa" in cues:
+        floors["rsa"] = rsa_floor
+    return floors
+
+
+def _conjugate_sidebands(card, fs_hz, hr_hz, rate_hz):
+    """Reject single-sided folded cardiac harmonics when 3*HR can alias into card."""
+    f, p = signal.welch(card, fs_hz, nperseg=min(len(card), round(32 * fs_hz)), nfft=4096)
+    hi_cut = min(2.5, 0.45 * fs_hz)
+    f_lo, f_hi = hr_hz - rate_hz, hr_hz + rate_hz
+    if f_lo < 0.65 or f_hi > hi_cut:
+        return False
+    p_lo = float(p[np.abs(f - f_lo) <= 0.045].max(initial=0.0))
+    p_hi = float(p[np.abs(f - f_hi) <= 0.045].max(initial=0.0))
+    bg = float(np.median(p[(f >= 0.65) & (f <= hi_cut)]))
+    return min(p_lo, p_hi) > 2.5 * bg and min(p_lo, p_hi) >= 0.02 * max(p_lo, p_hi, np.finfo(float).tiny)
 
 
 def _rate(cues, fs, band):
@@ -164,6 +198,18 @@ def respiration_from_fnirs(
     if good.any():
         card = np.average(cardiac[:, long[use]], weights=weights, axis=1)
         ppg, hr = _pulse_modulation(card, time, grid)
+        if ppg and 0.45 * hr > band_hz[0]:
+            p_upper = min(band_hz[1], 0.45 * hr)
+            p_rate = _rate(ppg, output_fs, (band_hz[0], p_upper))
+            if 0.55 * fs_hz <= 3 * hr and not _conjugate_sidebands(card, fs_hz, hr, p_rate):
+                ok, quality = False, {}
+            else:
+                quality, ok = _modulation_quality(
+                    ppg, p_rate, _pulse_floors(card, fs_hz, hr, ppg), fs=output_fs
+                )
+            ppg = {k: v for k, v in ppg.items() if quality[k]["supported"]} if ok else {}
+        else:
+            ppg = {}
     # Filter at the native rate before decimating to the respiratory clock.
     lo = 0.5 * band_hz[0]
     hi = min(0.47 * min(fs_hz, output_fs), 1.4 * band_hz[1])
@@ -264,11 +310,13 @@ def denoise_fnirs(
     n_harmonics=2,
     include_slow_rv=False,
     edge_s=0.0,
+    start_time_s=None,
 ):
     """Regress joint short PCs and orthogonal respiratory terms, preserving channel means.
 
-    Both recordings start at resp.time_s[0]. edge_s trims both ends before fitting.
-    Returned arrays and confounds share the trimmed native optical clock.
+    Optical timestamps start at start_time_s (defaulting to resp.time_s[0]).
+    edge_s trims both ends before fitting. Returned arrays and confounds share
+    the trimmed native optical clock.
     """
     oxy, deoxy = np.asarray(hbo, float), np.asarray(hbr, float)
     if (
@@ -279,8 +327,9 @@ def denoise_fnirs(
         or not np.isfinite(deoxy).all()
     ):
         raise ValueError("Expected matching finite T × long-channel matrices")
+    t0 = resp.time_s[0] if start_time_s is None else float(start_time_s)
     if (
-        not np.isfinite([fs_hz, edge_s]).all()
+        not np.isfinite([fs_hz, edge_s, t0]).all()
         or fs_hz <= 0
         or edge_s < 0
         or not isinstance(n_short_pcs, int)
@@ -295,8 +344,9 @@ def denoise_fnirs(
         raise ValueError("Too few samples after trimming")
     retain = slice(edge, n - edge)
     t = np.arange(n) / fs_hz
-    rt = resp.time_s - resp.time_s[0]
-    if t[-1] - rt[-1] >= 1 / resp.sampling_rate_hz or not np.all(np.diff(rt) > 0):
+    rt = resp.time_s - t0
+    step = 1 / resp.sampling_rate_hz
+    if max(rt[0] - t[0], t[-1] - rt[-1]) >= step - 1e-7 or not np.all(np.diff(rt) > 0):
         raise ValueError("Tracker must cover the optical recording")
     short = []
     for values in (short_hbo, short_hbr):

@@ -24,7 +24,7 @@
 
 `neuroresp` is a suite of physics-based Python tools for neuroimaging studies where breathing is missing, distorted, or contaminating brain signals:
 
-- **Recover breathing from brain scans and companion channels:** Extract breathing from raw multiband or single-band fMRI slices (`extract`), fast-TR motion logs (`motion`), chest ECG or MEG head-position coils (`meg`), continuous-wave fNIRS caps (`fnirs`), peripheral pulse oximetry (`ppg`), and expired CO₂ capnograms (`capno`), or bridge clipped scanner belts with fMRI breaths from the same scan (`fuse`).
+- **Recover breathing from brain scans and companion channels:** Extract breathing from raw multiband or single-band fMRI slices (`extract`), fast-TR motion logs (`motion`), chest ECG or MEG head-position coils (`meg`), continuous-wave or TD-moments fNIRS caps (`fnirs`), peripheral or SNIRF `aux` pulse oximetry (`ppg`), and expired CO₂ capnograms (`capno`), or bridge clipped scanner belts with fMRI breaths from the same scan (`fuse`).
 - **Remove respiratory artefacts from fMRI and fNIRS:** Build fast breath-phase and slow vascular regressors for `fMRIPrep`, `nilearn`, and post-`tedana` multi-echo pipelines (`denoise`), clean residual fast breathing after short-separation regression in fNIRS (`fnirs denoise`), and strip thoracic field shifts from framewise displacement before volume censoring (`motion`).
 
 Every tool runs in pure NumPy and SciPy with no training data, writing breath tables, BIDS-style physiology streams, and visual quality reports in one shared format.
@@ -42,8 +42,8 @@ Every tool runs in pure NumPy and SciPy with no training data, writing breath ta
 | **Six-parameter motion file** | [`neuroresp motion`](https://brain-body-cognition.github.io/neuroresp/usage/#motion-tracking-and-fd-decensoring) | Tracks breathing at short TRs, separates field shifts from nodding, and strips respiratory shifts from FD |
 | **Clipped belt + fMRI (+ optional ECG)** | [`neuroresp fuse`](https://brain-body-cognition.github.io/neuroresp/usage/#hybrid-belt-and-mri-cycle-fusion) | Bridges clipped belt stretches with MRI B0 cycles from the same scan |
 | **MEG or EEG (ECG or Elekta cHPI / CTF HLC)** | [`neuroresp meg`](https://brain-body-cognition.github.io/neuroresp/usage/#recover-breathing-from-meg-and-eeg) | Recovers breathing from QRS morphology, RSA, and continuous head-coil motion |
-| **Raw continuous-wave fNIRS (`.snirf`)** | [`neuroresp fnirs`](https://brain-body-cognition.github.io/neuroresp/usage/#extract-and-denoise-breathing-in-fnirs) | Recovers breath timing via head-PPG modulation and cleans fast breathing after short-channel PCA |
-| **Peripheral pulse oximeter / PPG** | [`neuroresp ppg`](https://brain-body-cognition.github.io/neuroresp/usage/#recover-breathing-from-peripheral-ppg) | Recovers breathing rate and cycle phase from pulse amplitude and RSA with modulation QC |
+| **Raw CW or TD-moments fNIRS (`.snirf`)** | [`neuroresp fnirs`](https://brain-body-cognition.github.io/neuroresp/usage/#extract-and-denoise-breathing-in-fnirs) | Recovers breath timing from SCI-screened optical channels and cleans fast breathing after short-channel PCA |
+| **Peripheral or SNIRF `aux` PPG** | [`neuroresp ppg`](https://brain-body-cognition.github.io/neuroresp/usage/#recover-breathing-from-peripheral-ppg) | Recovers breathing rate and cycle phase from pulse amplitude and RSA with modulation QC |
 | **Capnogram / expired CO₂** | [`neuroresp capno`](https://brain-body-cognition.github.io/neuroresp/usage/#measure-end-tidal-co2-and-capnography) | Extracts breath-resolved EtCO₂, Phase III plateau slopes, gas delays, and EtCO₂ confounds |
 | **Full BIDS study** | [`neuroresp batch`](https://brain-body-cognition.github.io/neuroresp/usage/#batch-processing-and-slurm-arrays) | Discovers runs, executes locally or on Slurm, and builds cohort QC tables |
 
@@ -132,7 +132,7 @@ neuroresp meg sub-01_task-rest_meg.fif --ecg-ch ECG001 --out derivatives/neurore
 
 ## Recover breathing and clean haemoglobin in fNIRS (`neuroresp fnirs`)
 
-Because slow ~0.10 Hz Mayer blood-pressure waves frequently overpower breathing in direct haemoglobin traces, `neuroresp fnirs extract` screens optode pairs by cardiac Scalp Coupling Index (SCI) and tracks the ~1.2 Hz arterial heartbeat as a head-mounted PPG alongside direct optical cues.
+Because slow ~0.10 Hz Mayer blood-pressure waves frequently overpower breathing in direct haemoglobin traces, `neuroresp fnirs extract` screens optode pairs by cardiac Scalp Coupling Index (SCI) and tracks the ~1.2 Hz arterial heartbeat as a head-mounted PPG (with physical spline modulation QC) alongside direct optical cues. Both continuous-wave (`dataType = 1`) and time-domain moments (`dataType = 301`, 0th-moment photon counts, e.g. Kernel Flow2) `.snirf` recordings are supported.
 
 Standard short-separation regression (SSR) can leave substantial fast respiratory variance in long-channel HbO, or inject fast breathing into HbR when scalp and cortical HbR sit out of phase. `neuroresp fnirs denoise` pairs joint short-channel PCA with orthogonalised optical respiratory harmonics to remove residual fast breathing while preserving cortical task responses.
 
@@ -145,7 +145,7 @@ neuroresp fnirs denoise sub-01_task-motor_nirs.snirf --resp derivatives/neurores
 
 ## Peripheral PPG and capnography (`neuroresp ppg`, `neuroresp capno`)
 
-When a neuroimaging study records a pulse oximeter or nasal capnograph, `neuroresp` exports both into the same breath table and BIDS-physio format:
+When a neuroimaging study records a pulse oximeter (BIDS physio, CSV/TSV, or an embedded SNIRF `aux` pulse channel such as `nirs-physio_counts`) or nasal capnograph, `neuroresp` exports both into the same breath table and BIDS-physio format:
 
 - **`neuroresp ppg`** recovers breathing rate and cycle phase from pulse amplitude and beat intervals while enforcing modulation quality gates (use PPG for rate and phase, not breath depth).
 - **`neuroresp capno`** extracts breath-resolved end-tidal CO₂, late-expiratory Phase III plateau slopes, gas-delay estimates, hold masks, and lagged EtCO₂ confound matrices.

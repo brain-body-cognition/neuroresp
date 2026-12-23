@@ -184,11 +184,14 @@ rescued = fuse_waveforms(
 
 ## Recover breathing from peripheral PPG
 
-`neuroresp ppg` estimates breathing rate and cycle phase from a peripheral pulse oximeter or photoplethysmograph (PPG) sampled at 5 Hz or faster, with at least 24 seconds of continuous pulse data. For BIDS physiology files with a JSON sidecar, it auto-detects a unique column named `cardiac`, `pulse`, `ppg`, `pleth`, or `photoplethysmograph` (case-insensitive) and inherits `SamplingFrequency` and `StartTime`. For delimited CSV or TSV files, pass `--fs` and pick the pulse channel with `--column` when multiple columns are present.
+`neuroresp ppg` estimates breathing rate and cycle phase from a peripheral or optical pulse oximeter (PPG) sampled at 5 Hz or faster, with at least 24 seconds of continuous pulse data. For BIDS physiology files with a JSON sidecar, it auto-detects a unique column named `cardiac`, `pulse`, `ppg`, `pleth`, `photoplethysmograph`, or `nirs-physio_counts` (case-insensitive) and inherits `SamplingFrequency` and `StartTime`. For SNIRF (`.snirf`) files (`neuroresp[fnirs]`), it reads an embedded `aux` pulse channel directly (such as Kernel Flow2 `nirs-physio_counts` at ~9.5 Hz) using its native `aux` time vector. For delimited CSV or TSV files, pass `--fs` and pick the pulse channel with `--column` when multiple columns are present.
 
 ```sh
 # BIDS physio file (auto-detects the pulse column from the sidecar)
 neuroresp ppg sub-01_task-rest_physio.tsv.gz --out derivatives/neuroresp/sub-01/ppg
+
+# SNIRF recording with an embedded aux pulse channel (e.g. nirs-physio_counts)
+neuroresp ppg sub-01_task-rest_nirs.snirf --out derivatives/neuroresp/sub-01/ppg
 
 # Plain CSV recording with explicit sampling rate and column
 neuroresp ppg pulse.csv --fs 50 --column pleth --out derivatives/neuroresp/sub-01/ppg
@@ -197,8 +200,8 @@ neuroresp ppg pulse.csv --fs 50 --column pleth --out derivatives/neuroresp/sub-0
 | Option | Default | Description |
 | :--- | :--- | :--- |
 | `--out PATH` | Required | Separate output directory (existing outputs are never overwritten) |
-| `--column COL` | Auto-detect | Pulse column name or zero-based index |
-| `--fs FLOAT` | Sidecar | Sampling rate in Hz for a delimited CSV or TSV recording |
+| `--column COL` | Auto-detect | Pulse column name, zero-based index, or SNIRF `aux` channel/group |
+| `--fs FLOAT` | Sidecar / SNIRF | Sampling rate in Hz for a delimited CSV or TSV recording |
 | `--no-plot` | `False` | Skip saving the four-panel `qc.png` report |
 
 The extractor checks cardiac spectral prominence and tests both pulse amplitude and midpoint negative RR intervals against physical curvature, sampling, and spectral noise floors before returning an estimate. Recordings without measurable respiratory modulation raise an error rather than returning a fabricated waveform. Missing samples and sustained flat rail holds (2 s or longer) split the recording into separate spans. Because peripheral PPG tracks slow respiratory variation weakly (median r = 0.12 across five HARP cohorts), use PPG for breathing rate and within-cycle phase (or fast RETROICOR with `--slow none` in `neuroresp denoise`), not for breath depth.
@@ -357,9 +360,9 @@ neuroresp fnirs denoise sub-01_task-motor_nirs.snirf \
 | `denoise` | `--n-short-pcs INT` | `6` | Maximum joint short-channel (HbO + HbR) principal components |
 | `denoise` | `--include-slow-rv` | `False` | Opt-in slow 6 s RV convolved with the Birn RRF (best reserved for longer runs) |
 
-`neuroresp fnirs extract` converts raw continuous-wave intensities to natural-log optical density, screens pairs by intensity CV (`< 0.25`) and cardiac SCI (`>= --sci-min`), extracts cardiac pulse amplitude and inter-beat RSA from the upsampled cardiac pulse, and falls back to direct optical cues (`head_ppg_used: false`) when cardiac modulation is unmeasurable. Native sampling rates below 5 Hz set `low_sampling_rate_warning: true` in `summary.json`.
+`neuroresp fnirs extract` accepts both continuous-wave (`dataType = 1`) and time-domain moments (`dataType = 301`, selecting the 0th-moment integrated photon-count `sum` channels while excluding picosecond time-of-flight `mean` and `variance` moments) SNIRF files. It converts optical intensities to natural-log optical density, screens pairs by intensity CV (`< 0.25`) and cardiac SCI (`>= --sci-min`), tests cardiac pulse amplitude and inter-beat RSA against physical spline and spectral noise floors, and falls back to direct optical cues (`head_ppg_used: false`) when cardiac modulation is unmeasurable or sub-Nyquist. Native sampling rates below 5 Hz set `low_sampling_rate_warning: true` in `summary.json`.
 
-`neuroresp fnirs denoise` requires the tracker and SNIRF file to share their start time, writes cleaned long-channel HbO and HbR tables (`hbo_clean.tsv.gz`, `hbr_clean.tsv.gz`) plus `confounds.tsv` into a separate `--out` directory, and preserves channel means. Keep fast harmonics as the default on typical 3 to 9 minute task or resting runs; add `--include-slow-rv` only on longer runs that contain enough 0.01 to 0.05 Hz cycles to estimate slow lag weights reliably.
+`neuroresp fnirs denoise` aligns any respiratory tracker covering the SNIRF optical timestamps (including either `neuroresp fnirs extract` or a companion `neuroresp ppg` extraction from the same SNIRF file's `aux` group), writes cleaned long-channel HbO and HbR tables (`hbo_clean.tsv.gz`, `hbr_clean.tsv.gz`) plus `confounds.tsv` into a separate `--out` directory, and preserves channel means. Keep fast harmonics as the default on typical 3 to 9 minute task or resting runs; add `--include-slow-rv` only on longer runs that contain enough 0.01 to 0.05 Hz cycles to estimate slow lag weights reliably.
 
 In Python, load a SNIRF recording with `load_snirf()` or pass raw intensity matrices directly:
 

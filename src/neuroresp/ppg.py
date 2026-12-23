@@ -9,15 +9,23 @@ import pandas as pd
 from scipy import signal as sp
 
 from . import __version__
+from ._snirf import load_snirf_pulse
 from .belt import _physio_metadata, load_bids_physio
 from .breaths import segment_breaths, summarize_respiration
-from .fnirs import _band, _orient, _pulse_modulation, _rate
+from .fnirs import _band, _orient, _pulse_floors, _pulse_modulation, _rate
 from .io import check_output_collisions, respiration_table
 from .meg import FS_FEAT, _modulation_quality
 from .signal import _events_and_rvt, _runs
 from .types import RespSeries
 
-_PULSE_NAMES = {"cardiac", "pulse", "ppg", "pleth", "photoplethysmograph"}
+_PULSE_NAMES = {
+    "cardiac",
+    "nirs-physio_counts",
+    "photoplethysmograph",
+    "pleth",
+    "ppg",
+    "pulse",
+}
 
 
 def _recover_span(x, fs, band, orient):
@@ -48,16 +56,7 @@ def _recover_span(x, fs, band, orient):
     upper = min(band[1], 0.45 * hr)
     rate = _rate(cues, FS_FEAT, (band[0], upper))
     # Require modulation in physical units before normalising either cue.
-    # Pulse-height RMS is relative to typical beat height. RR is in seconds,
-    # with 10 ms timing resolution on the shared interpolated pulse clock.
-    floors = {}
-    if "amplitude" in cues:
-        # The quadratic height error at a sampled extremum is at most
-        # approximately one eighth of the local second difference.
-        curvature_floor = np.percentile(abs(np.diff(card, n=2)), 90) / 8
-        floors["amplitude"] = max(curvature_floor, 0.004 * np.median(cues["amplitude"]))
-    if "rsa" in cues:
-        floors["rsa"] = max(0.005, 0.5 / fs)
+    floors = _pulse_floors(card, fs, hr, cues, check_harmonic_fold=True)
     quality, ok = _modulation_quality(cues, rate, floors)
     if not ok:
         return None
@@ -202,6 +201,11 @@ def respiration_from_ppg(
 
 
 def _read_pulse(path, column, fs):
+    path = Path(path)
+    if path.suffix.lower() == ".snirf":
+        if fs is not None:
+            raise ValueError("Omit --fs for SNIRF inputs; sampling rate is read from the aux clock")
+        return load_snirf_pulse(path, column=column)
     meta = _physio_metadata(path, None)
     if column is None:
         names = meta.get("Columns")
@@ -265,13 +269,18 @@ def _plot(resp, summary, path):
 
 def cli_run(argv=None):
     parser = argparse.ArgumentParser(prog="neuroresp ppg", description=__doc__)
-    parser.add_argument("input", type=Path, help="CSV, TSV or BIDS physio pulse recording")
+    parser.add_argument("input", type=Path, help="CSV, TSV, BIDS physio or SNIRF (.snirf) pulse recording")
     parser.add_argument("--out", required=True, type=Path, help="Output directory")
-    parser.add_argument("--column", help="Pulse column name or zero-based index")
+    parser.add_argument("--column", help="Pulse column or SNIRF aux channel name/group")
     parser.add_argument("--fs", type=float, help="Sampling rate in Hz for a delimited recording")
     parser.add_argument("--no-plot", action="store_true", help="Skip qc.png")
     args = parser.parse_args(argv)
-    base = args.input.name.removesuffix(".gz").rsplit(".", 1)[0].removesuffix("_physio")
+    base = (
+        args.input.name.removesuffix(".gz")
+        .rsplit(".", 1)[0]
+        .removesuffix("_physio")
+        .removesuffix("_nirs")
+    )
     stem = "_".join(e for e in base.split("_") if not e.startswith("desc-")) + "_desc-ppg_physio"
     names = [
         "respiration.csv",

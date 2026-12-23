@@ -229,3 +229,136 @@ def test_unmodulated_pulse_uses_direct_breathing():
     assert summary["n_good_channels"] == 1
     assert not summary["head_ppg_used"]
     assert summary["f_resp_hz"] == pytest.approx(0.26, abs=0.015)
+
+
+def test_td_moments_snirf_and_aux_ppg_denoise_roundtrip(tmp_path):
+    """Kernel Flow2 TD-moments SNIRF (dataType 301, swapped dataTypeIndex) + 9.52 Hz aux PPG."""
+    path = tmp_path / "sub-02_ses-1_task-restinscape_nirs.snirf"
+    fs_nirs = 1 / 0.21  # ~4.7619 Hz
+    x_sum = 8e6 * optical_run(fs=fs_nirs, cardiac=False)
+    # Add an unmodulated sharp pulse at 1.31 Hz whose 4th harmonic beats with 4.76 Hz near 0.48 Hz.
+    t_nirs = np.arange(len(x_sum)) / fs_nirs
+    ph_c = 1.31 * t_nirs % 1
+    sharp_beat = np.exp(-(((ph_c - 0.15) / 0.09) ** 2)) + 0.35 * np.exp(-(((ph_c - 0.45) / 0.05) ** 2))
+    x_sum *= np.exp(-0.004 * sharp_beat[:, None])
+
+    fs_aux = 2 * fs_nirs  # ~9.5238 Hz
+    t_aux = -0.105 + np.arange(round(160.5 * fs_aux)) / fs_aux
+    resp_aux = np.sin(2 * np.pi * 0.25 * t_aux)
+    hr_aux = 1.08 + 0.08 * resp_aux
+    ph_aux = np.cumsum(hr_aux) / fs_aux % 1
+    shape_aux = np.exp(-(((ph_aux - 0.17) / 0.09) ** 2)) + 0.53 * np.exp(-(((ph_aux - 0.47) / 0.06) ** 2))
+    aux_counts = 50000.0 * ((1 - 0.18 * resp_aux) * shape_aux - 0.5)
+
+    with h5py.File(path, "w") as f:
+        f["formatVersion"] = "1.1"
+        n = f.create_group("nirs")
+        n["metaDataTags/TimeUnit"] = "s"
+        n["metaDataTags/LengthUnit"] = "mm"
+        n["probe/sourcePos3D"] = [[0.0, 0.0, 0.0]]
+        n["probe/detectorPos3D"] = [[10.0, 0.0, 0.0], [0.0, 32.0, 0.0]]
+        n["probe/wavelengths"] = [690.0, 905.0]
+        d = n.create_group("data1")
+        d["time"] = t_nirs
+        cols = []
+        idx = 1
+        # Kernel Portal order per (det, wl): sum (idx=2, unit=''), mean (idx=1, unit='ps'), var (idx=3, unit='ps^2')
+        for det in (1, 2):
+            for wl_i in (1, 2):
+                c_sum = x_sum[:, (det - 1) * 2 + (wl_i - 1)]
+                c_mean = np.full_like(c_sum, 2200.0)
+                c_var = np.full_like(c_sum, 90000.0)
+                for series, dt_idx, unit in ((c_sum, 2, ""), (c_mean, 1, "ps"), (c_var, 3, "ps^2")):
+                    cols.append(series)
+                    m = d.create_group(f"measurementList{idx}")
+                    m["sourceIndex"] = 1
+                    m["detectorIndex"] = det
+                    m["wavelengthIndex"] = wl_i
+                    m["dataType"] = 301
+                    m["dataTypeIndex"] = dt_idx
+                    m["dataUnit"] = unit
+                    idx += 1
+        d["dataTimeSeries"] = np.column_stack(cols)
+        a1 = n.create_group("aux1")
+        a1["name"] = "nirs-physio_counts"
+        a1["dataTimeSeries"] = aux_counts[:, None]
+        a1["time"] = t_aux
+        a2 = n.create_group("aux2")
+        a2["name"] = "temperature_m0_s0"
+        a2["dataTimeSeries"] = np.full((len(t_nirs), 1), 42.5, dtype=np.float32)
+        a2["time"] = t_nirs
+
+    data = load_snirf(path)
+    assert data["data_type"] == "td_moments"
+    np.testing.assert_allclose(data["intensity"], x_sum)
+    assert data["aux_pulse"]["name"] == "nirs-physio_counts"
+    assert data["aux_pulse"]["start_time_s"] == pytest.approx(-0.105)
+
+    out_fnirs = tmp_path / "fnirs_out"
+    out_ppg = tmp_path / "ppg_out"
+    out_clean = tmp_path / "clean_from_ppg"
+    assert main(["fnirs", "extract", str(path), "--out", str(out_fnirs), "--no-plot"]) == 0
+    sum_fnirs = json.loads((out_fnirs / "summary.json").read_text())
+    meta_fnirs = json.loads((out_fnirs / "metadata.json").read_text())
+    assert meta_fnirs["snirf_data_type"] == "td_moments"
+    assert not sum_fnirs["head_ppg_used"]
+    assert sum_fnirs["f_resp_hz"] == pytest.approx(0.25, abs=0.015)
+
+    assert main(["ppg", str(path), "--out", str(out_ppg), "--no-plot"]) == 0
+    sum_ppg = json.loads((out_ppg / "summary.json").read_text())
+    assert sum_ppg["f_resp_hz"] == pytest.approx(0.25, abs=0.015)
+    assert (out_ppg / "sub-02_ses-1_task-restinscape_desc-ppg_physio.tsv.gz").is_file()
+
+    # Companion aux PPG tracker starting at -0.105 s denoises the 0.0 s optical run on their shared clock.
+    assert (
+        main(
+            [
+                "fnirs",
+                "denoise",
+                str(path),
+                "--resp",
+                str(out_ppg),
+                "--include-slow-rv",
+                "--out",
+                str(out_clean),
+            ]
+        )
+        == 0
+    )
+    assert len(pd.read_csv(out_clean / "hbo_clean.tsv.gz", sep="\t")) == len(x_sum)
+
+
+def test_unitless_td_moments_vectorised_snirf(tmp_path):
+    """Standard unitless SNIRF v1.1 TD-moments (dataTypeIndex 0, 1, 2) selects moment 0."""
+    path = tmp_path / "sub-03_task-rest_nirs.snirf"
+    x = optical_run()
+    with h5py.File(path, "w") as f:
+        n = f.create_group("nirs")
+        n["probe/sourcePos2D"] = [[0.0, 0.0]]
+        n["probe/detectorPos2D"] = [[8.0, 0.0], [35.0, 0.0]]
+        n["probe/wavelengths"] = [760.0, 850.0]
+        d = n.create_group("data1")
+        d["time"] = np.arange(len(x)) / 12.6
+        series, s_idx, d_idx, w_idx, dti = [], [], [], [], []
+        for det in (1, 2):
+            for wl_i in (1, 2):
+                base = x[:, (det - 1) * 2 + (wl_i - 1)]
+                for order, vals in (
+                    (0, base),
+                    (1, np.full_like(base, 2000.0)),
+                    (2, np.full_like(base, 80000.0)),
+                ):
+                    series.append(vals)
+                    s_idx.append(1)
+                    d_idx.append(det)
+                    w_idx.append(wl_i)
+                    dti.append(order)
+        d["dataTimeSeries"] = np.column_stack(series)
+        d["measurementLists/sourceIndex"] = s_idx
+        d["measurementLists/detectorIndex"] = d_idx
+        d["measurementLists/wavelengthIndex"] = w_idx
+        d["measurementLists/dataType"] = [301] * len(series)
+        d["measurementLists/dataTypeIndex"] = dti
+    loaded = load_snirf(path)
+    assert loaded["data_type"] == "td_moments"
+    np.testing.assert_allclose(loaded["intensity"], x)

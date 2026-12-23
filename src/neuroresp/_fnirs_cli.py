@@ -105,6 +105,7 @@ def cli_run(argv=None):
         physio["observed"] = physio.observed.astype(int)
         metadata = {
             "source": "fnirs",
+            "snirf_data_type": data["data_type"],
             "units": "a.u.",
             "sampling_rate_hz": resp.sampling_rate_hz,
             "start_time_s": data["start_time_s"],
@@ -132,8 +133,6 @@ def cli_run(argv=None):
             _qc(resp, summary, out / "qc.png")
     else:
         resp = load_resp_csv(tracker)
-        if not np.isclose(resp.time_s[0], data["start_time_s"], rtol=0, atol=1e-6):
-            raise ValueError("Tracker and optical run must share a start time")
         pairs = data["pairs"]
         finite = np.isfinite(data["hbo"]).all(axis=0) & np.isfinite(data["hbr"]).all(axis=0)
         short = pairs.is_short.to_numpy() & finite
@@ -147,6 +146,7 @@ def cli_run(argv=None):
             short_hbr=data["hbr"][:, short],
             n_short_pcs=args.n_short_pcs,
             include_slow_rv=args.include_slow_rv,
+            start_time_s=data["start_time_s"],
         )
         labels = [f"S{p.source}_D{p.detector}" for p in pairs[long].itertuples()]
         out.mkdir(parents=True, exist_ok=True)
