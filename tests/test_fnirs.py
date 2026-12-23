@@ -362,3 +362,19 @@ def test_unitless_td_moments_vectorised_snirf(tmp_path):
     loaded = load_snirf(path)
     assert loaded["data_type"] == "td_moments"
     np.testing.assert_allclose(loaded["intensity"], x)
+
+
+def test_subharmonic_guard_and_noisy_optode_standardisation():
+    """f/2 guard suppresses 2*f_resp jumps and channel standardisation resists outlier optodes."""
+    t = np.arange(0, 160, 1 / 4.76)
+    resp = 0.72 * np.sin(2 * np.pi * 0.18 * t) + 0.95 * np.sin(2 * np.pi * 0.36 * t)
+    clean_pairs = [0.002 * (resp + 0.05 * i * np.cos(2 * np.pi * 0.18 * t)) for i in range(4)]
+    noisy_pair = 0.040 * np.sin(2 * np.pi * 0.43 * t)
+    pairs = clean_pairs + [noisy_pair]
+    wl = np.array([690.0, 905.0] * 5)
+    dist = np.full(10, 32.0)
+    od = np.column_stack([p * scale for p in pairs for scale in (0.85, 1.0)])
+    r, _, qc = respiration_from_fnirs(np.exp(-od), 4.76, wavelengths_nm=wl, distances_mm=dist)
+    assert qc["f_resp_hz"] == pytest.approx(0.18, abs=0.015)
+    assert abs(np.corrcoef(r.respiration, np.sin(2 * np.pi * 0.18 * r.time_s))[0, 1]) > 0.85
+

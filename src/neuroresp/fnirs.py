@@ -86,24 +86,51 @@ def _conjugate_sidebands(card, fs_hz, hr_hz, rate_hz):
     p_lo = float(p[np.abs(f - f_lo) <= 0.045].max(initial=0.0))
     p_hi = float(p[np.abs(f - f_hi) <= 0.045].max(initial=0.0))
     bg = float(np.median(p[(f >= 0.65) & (f <= hi_cut)]))
-    return min(p_lo, p_hi) > 2.5 * bg and min(p_lo, p_hi) >= 0.02 * max(p_lo, p_hi, np.finfo(float).tiny)
+    return min(p_lo, p_hi) > 3.0 * bg and min(p_lo, p_hi) >= 0.045 * max(p_lo, p_hi, np.finfo(float).tiny)
 
 
 def _rate(cues, fs, band):
+    """Clipped two-pass 1/f log-whitened spectral peak with f/2 sub-harmonic guard."""
     scores = []
     for name, cue in cues.items():
         n = min(len(cue), round(64 * fs))
         f, power = signal.welch(cue, fs, nperseg=n, nfft=max(2048, 4 * n))
-        fit = (f >= min(0.05, band[0])) & (f <= max(0.65, band[1]))
+        fit = (f >= min(0.05, band[0])) & (f <= min(0.47 * fs, max(0.65, band[1])))
         log_f = np.log(f[fit])
         log_p = np.log(np.maximum(power[fit], np.finfo(float).tiny))
-        whitened = log_p - np.polyval(np.polyfit(log_f, log_p, 1), log_f)
+        slope, intercept = np.polyfit(log_f, log_p, 1)
+        resid = log_p - (intercept + slope * log_f)
+        keep = resid <= np.quantile(resid, 0.75)
+        if keep.sum() >= 6:
+            slope, intercept = np.polyfit(log_f[keep], log_p[keep], 1)
+        slope = float(np.clip(slope, -4.0, 0.0))
+        intercept = (
+            float(np.median(log_p[keep] - slope * log_f[keep])) if keep.sum() >= 6 else float(intercept)
+        )
+        whitened = log_p - (intercept + slope * log_f)
         if name in ("od", "hbt"):
             whitened += np.log1p(-0.55 * np.exp(-0.5 * ((f[fit] - 0.10) / 0.018) ** 2))
         scores.append(whitened)
     freq = f[fit]
+    mean_score = np.mean(scores, axis=0)
     use = (freq >= band[0]) & (freq <= band[1])
-    return float(freq[use][np.argmax(np.mean(scores, axis=0)[use])])
+    peaks, _ = signal.find_peaks(mean_score)
+    in_band = [p for p in peaks if band[0] <= freq[p] <= band[1]]
+    best = (
+        max(in_band, key=lambda i: mean_score[i])
+        if in_band
+        else int(np.flatnonzero(use)[np.argmax(mean_score[use])])
+    )
+    fpk = float(freq[best])
+    top = float(mean_score[best])
+    # Guard against 2x harmonic jumps without stepping into the ~0.10 Hz Mayer band.
+    sub_floor = max(band[0], 0.15)
+    subs = [p for p in in_band if freq[p] >= sub_floor and abs(freq[p] - fpk / 2) <= 0.02]
+    if subs:
+        cand = max(subs, key=lambda i: mean_score[i])
+        if top > 0 and mean_score[cand] > max(0.35, 0.70 * top):
+            fpk = float(freq[cand])
+    return fpk
 
 
 def _orient(wave, rsa, fs, rate):
@@ -210,13 +237,15 @@ def respiration_from_fnirs(
             ppg = {k: v for k, v in ppg.items() if quality[k]["supported"]} if ok else {}
         else:
             ppg = {}
-    # Filter at the native rate before decimating to the respiratory clock.
+    # Filter at the native rate before decimating, standardising channels before SVD
+    # so isolated high-variance optodes cannot hijack the ensemble waveform.
     lo = 0.5 * band_hz[0]
     hi = min(0.47 * min(fs_hz, output_fs), 1.4 * band_hz[1])
     native = _band(od[:, long[use]], fs_hz, lo, hi)
     if native.std() < 1e-12:
         raise ValueError("No measurable optical waveform")
-    direct = np.linalg.svd(native, full_matrices=False)[0][:, 0]
+    od_scale = np.maximum(native.std(axis=0), 1e-12)
+    direct = np.linalg.svd((native / od_scale) * weights, full_matrices=False)[0][:, 0]
     cues = {"od": np.interp(grid, time, direct)}
     if len(groups) >= 2 and distances_mm is not None:
         dist = np.asarray(distances_mm, float)
@@ -225,8 +254,9 @@ def respiration_from_fnirs(
         if not np.isfinite(dist).all() or min(dist) <= 0:
             raise ValueError("Optode distances must be positive and finite")
         hb = beer_lambert(od[:, idx[use]], wavelengths, dist[use], 6.0)
-        hbt = np.average(hb.sum(axis=2), weights=weights, axis=1)
-        hbt = _band(hbt, fs_hz, lo, hi)
+        hbt_mat = _band(hb.sum(axis=2), fs_hz, lo, hi)
+        hbt_scale = np.maximum(hbt_mat.std(axis=0), 1e-12)
+        hbt = np.average(hbt_mat / hbt_scale, weights=weights, axis=1)
         if hbt.std() > 1e-12:
             cues["hbt"] = np.interp(grid, time, hbt)
     upper = min(band_hz[1], 0.45 * hr) if ppg else band_hz[1]
