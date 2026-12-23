@@ -129,7 +129,7 @@ Standalone head-coil cycles set `polarity_known: false`, changing to `approximat
 | `n_good_channels`, `cardiac_sci_median` | Optode pairs passing both intensity CV (< 0.25) and cardiac SCI (>= `sci_min`), plus median cardiac SCI across measurable eligible pairs |
 | `n_good_short_channels`, `n_good_long_channels` | Good short and long optode pair counts when `is_short` geometry is supplied |
 | `head_ppg_used` | `true` when cardiac pulse-amplitude or RSA cues drove breath timing; `false` when direct optical fallback was used |
-| `polarity_known`, `polarity_confidence` | `"approximate"` when optical RSA sign margin >= 0.20, `"ambiguous"` when below 0.20, or `"false"` when RSA is unavailable or disabled |
+| `polarity_known`, `polarity_confidence`, `polarity_source` | `"approximate"` via optical RSA (`"rsa"`, margin >= 0.20), inverted head-PPG pulse amplitude (`"riav"`, strong cue with margin >= 0.20), or sign-locked direct `-OD` (`"optical_od"`, global `|r| >= 0.50` and `f_resp_hz > 0.16` Hz); `"ambiguous"` below those thresholds or at `<= 0.16` Hz; `"false"` (`"none"`) when `orient_polarity=False` |
 | `f_resp_hz` | Consensus breathing frequency in Hz selected from the 1/f-whitened optical spectrum |
 
 `neuroresp fnirs denoise` writes four files into a separate `--out` directory on the native optical clock (trimmed by `edge_s` when specified in Python):
@@ -149,7 +149,7 @@ Writes `respiration.csv`, `breaths.tsv` (`source: "ppg"`), `summary.json`, `meta
 | `heart_rate_bpm`, `f_resp_hz` | Coverage-weighted mean heart rate (beats/min) and consensus breathing frequency (Hz) |
 | `cues` | Modulation cues passing noise floors across spans (`amplitude`, `rsa`, or both) |
 | `band_hz` | Configured respiratory search band in Hz (capped below `0.45 * heart_rate` inside each span) |
-| `polarity_known`, `polarity_confidence` | `"approximate"` when both cues pass and RSA sign margin >= 0.20, `"ambiguous"` when below 0.20 or single-cue RSA or inconsistent across spans, and `"false"` when disabled or amplitude-only |
+| `polarity_known`, `polarity_confidence`, `polarity_source` | `"approximate"` via RSA (`"rsa"`, dual-cue margin >= 0.20) or inverted pulse amplitude (`"riav"`, strong amplitude-only cue with margin >= 0.20); `"ambiguous"` below those thresholds, single-cue RSA, or inconsistent across spans; `"false"` (`"none"`) when `orient_polarity=False` |
 
 ### Capnography (`neuroresp capno`)
 

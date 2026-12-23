@@ -132,9 +132,13 @@ neuroresp meg sub-01_task-rest_meg.fif --ecg-ch ECG001 --out derivatives/neurore
 
 ## Recover breathing and clean haemoglobin in fNIRS (`neuroresp fnirs`)
 
-Because slow ~0.10 Hz Mayer blood-pressure waves frequently overpower breathing in direct haemoglobin traces, `neuroresp fnirs extract` screens optode pairs by cardiac Scalp Coupling Index (SCI) and tracks the ~1.2 Hz arterial heartbeat as a head-mounted PPG (with physical spline modulation QC) alongside direct optical cues. Both continuous-wave (`dataType = 1`) and time-domain moments (`dataType = 301`, 0th-moment photon counts, e.g. Kernel Flow2) `.snirf` recordings are supported.
+Because slow ~0.10 Hz Mayer blood-pressure waves frequently overpower breathing in direct haemoglobin traces, `neuroresp fnirs extract` screens optode pairs by cardiac Scalp Coupling Index (SCI) and tracks the ~1.2 Hz arterial heartbeat as a head-mounted PPG (with physical spline modulation QC) alongside direct optical cues. Both continuous-wave (`dataType = 1`) and time-domain moments (`dataType = 301`, 0th-moment photon counts, e.g. Kernel Flow2) `.snirf` recordings are supported, with approximate inspiratory sign resolved from optical RSA, pulse-amplitude RIAV, or cranial venous `-OD` drainage (`> 0.16` Hz).
 
 Standard short-separation regression (SSR) can leave substantial fast respiratory variance in long-channel HbO, or inject fast breathing into HbR when scalp and cortical HbR sit out of phase. `neuroresp fnirs denoise` pairs joint short-channel PCA with orthogonalised optical respiratory harmonics to remove residual fast breathing while preserving cortical task responses.
+
+![Belt-free time-domain fNIRS vs. companion aux PPG across the adult lifespan](docs/figures/readme_fnirs_ds009191.png)
+
+*Figure 6. Left: signed 4.76 Hz cortical TD-fNIRS breathing waveform (`neuroresp fnirs extract`, amber) overlaid on independent 9.52 Hz companion `aux` pulse extraction (`neuroresp ppg`, teal) in a 79-year-old adult with no external belt (OpenNeuro `ds009191`, Kernel Flow2). Right: cross-band rate concordance across a stratified 48-participant lifespan sample (ages 18–87); four of the five >2.5 bpm divergences occur in bradycardic older fast breathers where direct fNIRS resolves fast breathing above beat-sampled PPG's cardiac Nyquist ceiling.*
 
 ```sh
 neuroresp fnirs extract sub-01_task-motor_nirs.snirf --out derivatives/neuroresp/sub-01/fnirs

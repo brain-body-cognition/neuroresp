@@ -221,7 +221,7 @@ resp, breaths, summary = respiration_from_ppg(
 )
 ```
 
-Pass `orient_polarity=False` to skip approximate RSA sign orientation, or adjust `band_hz` (within `(0, 0.60]` Hz and below half the output sampling rate) when studying slower or faster breathing within the cardiac Nyquist bound (`0.45 * heart_rate`).
+Pass `orient_polarity=False` to skip approximate sign orientation (`rsa` when both cues pass, or inverted `riav` pulse amplitude when RSA drops out), or adjust `band_hz` (within `(0, 0.60]` Hz and below half the output sampling rate) when studying slower or faster breathing within the cardiac Nyquist bound (`0.45 * heart_rate`).
 
 ---
 
@@ -395,7 +395,7 @@ cleaned = denoise_fnirs(
 )
 ```
 
-Pass `orient_polarity=False` to `respiration_from_fnirs()` if you want to skip optical RSA sign orientation, or `edge_s` to `denoise_fnirs()` to trim symmetric boundary seconds before fitting. See [Tutorial 6](tutorials/fnirs-optical-respiration.md) for a complete walkthrough using two-layer simulated fNIRS data.
+Pass `orient_polarity=False` to `respiration_from_fnirs()` if you want to skip approximate sign orientation (`rsa`, `riav`, or direct `optical_od` above 0.16 Hz), or `edge_s` to `denoise_fnirs()` to trim symmetric boundary seconds before fitting. See [Tutorial 6](tutorials/fnirs-optical-respiration.md) for a complete walkthrough using two-layer simulated fNIRS data.
 
 ---
 
