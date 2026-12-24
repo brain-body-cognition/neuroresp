@@ -43,8 +43,8 @@ Each run records an overall `status` of `pass`, `warn`, or `fail`, along with de
 | **Belt & airflow (`belt`, `airflow`)** | Rail saturation, loose-strap dropouts, clipped cycles, and sigh censoring | Clipped cycles are excluded from depth variability, and any rail clipping censors `sigh_rate_per_min`. Rail clipping above 5% marks `depth_valid` false. |
 | **ECG (`meg`)** | Physical modulation above quantisation noise, RSA polarity confidence, and rate shifts | Unmodulated ECG traces fail QC and have phase invalidated. Sustained rate shifts of at least 6 bpm and a 1.5x ratio set `rate_nonstationary`. |
 | **MEG head coils (`meg --source chpi`)** | Active carrier or fiducial geometry preflight, quiet coverage, and head fidgets | Coverage below 75% warns and below 25% fails. |
-| **fNIRS (`fnirs`)** | Intensity CV, cardiac SCI, head-PPG pulse resolution, sampling rate, and RSA polarity confidence | Pairs need positive finite intensity with CV < 0.25 and cardiac SCI >= 0.70 (default) for head-PPG. Native rates below 5 Hz set `low_sampling_rate_warning`. RSA polarity margin >= 0.20 sets `approximate`, otherwise `ambiguous` or `false`. |
-| **Peripheral PPG (`ppg`)** | Cardiac spectral prominence, beat-modulation noise floors, flat rail holds, and RSA polarity confidence | Requires >= 5 Hz, >= 24 s spans with >= 20 beats, cardiac peak >= 4x background, and pulse amplitude or RR modulation above physical curvature, sampling, and spectral floors (raises an error if no span passes). Splits at >= 2 s flat holds. RSA polarity margin >= 0.20 with both cues supported sets `approximate`, otherwise `ambiguous` or `false`. |
+| **fNIRS (`fnirs`)** | Intensity variation, scalp coupling, sampling rate and pulse quality | Head-PPG requires positive finite intensity, CV < 0.25 and cardiac SCI ≥ 0.70 by default. Check `head_ppg_used` for timing and `polarity_source` for sign (RSA, RIAV or direct optical density). |
+| **PPG (`ppg`)** | Pulse quality, gaps, beat intervals and amplitude | Requires ≥ 5 Hz, spans of ≥ 24 s with ≥ 20 beats, a cardiac peak ≥ 4 times background and measurable modulation. Flat holds ≥ 2 s split spans. Sign can come from RSA or RIAV. |
 | **Capnography (`capno`)** | Expiratory lobe height, inspired CO₂ baseline, candidate holds, and missing intervals | Segments complete downstroke-to-downstroke cycles above an adaptive local threshold. Flags `elevated_inspired_co2` when calibrated inspired baseline exceeds 15% of EtCO₂, and marks >= 4 s near-zero intervals in `stillness_mask` and `contains_hold`. |
 
 ---
@@ -125,11 +125,12 @@ Standalone head-coil cycles set `polarity_known: false`, changing to `approximat
 
 | `summary.json` / `qc` field | Meaning |
 | :--- | :--- |
-| `fs_hz`, `low_sampling_rate_warning` | Native optical sampling rate in Hz; warning is `true` whenever `fs_hz < 5` |
+| `fs_hz`, `low_sampling_rate_warning` | Native optical sampling rate in Hz. Below 5 Hz the warning is true. Head-PPG can still supply timing if pulse modulation passes quality checks. |
 | `n_good_channels`, `cardiac_sci_median` | Optode pairs passing both intensity CV (< 0.25) and cardiac SCI (>= `sci_min`), plus median cardiac SCI across measurable eligible pairs |
 | `n_good_short_channels`, `n_good_long_channels` | Good short and long optode pair counts when `is_short` geometry is supplied |
 | `head_ppg_used` | `true` when cardiac pulse-amplitude or RSA cues drove breath timing; `false` when direct optical fallback was used |
-| `polarity_known`, `polarity_confidence`, `polarity_source` | `"approximate"` via optical RSA (`"rsa"`, margin >= 0.20), inverted head-PPG pulse amplitude (`"riav"`, strong cue with margin >= 0.20), or sign-locked direct `-OD` (`"optical_od"`, global `|r| >= 0.50` and `f_resp_hz > 0.16` Hz); `"ambiguous"` below those thresholds or at `<= 0.16` Hz; `"false"` (`"none"`) when `orient_polarity=False` |
+| `polarity_source` | `rsa` uses shorter beat intervals, `riav` uses smaller pulses when RSA is unavailable, and `optical_od` uses falling optical density for direct estimates. |
+| `polarity_known`, `polarity_confidence` | `approximate` requires an RSA margin ≥ 0.20, or strong RIAV with a modulation margin ≥ 0.20. For direct optical estimates only, the absolute correlation with mean optical density must reach 0.50 and `f_resp_hz` must exceed 0.16 Hz. Otherwise the sign is `ambiguous`. With `orient_polarity=False`, the flag is `false` and the source is `none`. |
 | `f_resp_hz` | Consensus breathing frequency in Hz selected from the 1/f-whitened optical spectrum |
 
 `neuroresp fnirs denoise` writes four files into a separate `--out` directory on the native optical clock (trimmed by `edge_s` when specified in Python):

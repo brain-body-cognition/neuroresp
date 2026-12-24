@@ -19,9 +19,9 @@ Choosing a respiratory method depends on which recordings you have and which phy
 | **Cardiac slice sorting** | `happy` in `rapidtide` (Aslan et al., 2019) | Raw 4D multiband EPI | ~10 to 25 Hz | Cardiac pulsation around 1 Hz | Targets cardiac pulsation; complements respiratory extraction |
 | **BOLD deep learning** | Addeh et al. (2025, 2026) | Preprocessed 4D BOLD | Slow envelope (~0.01 to 0.1 Hz) | Estimating slow respiratory variation when raw images and belts are unavailable | Produces slow envelopes without individual breath phase; reads physiology from cortical BOLD |
 | **Chest ECG morphology + RSA** | `neuroresp meg`, Moody et al. (1985) | M/EEG file or 1D ECG trace (> 80 Hz) | 4 Hz waveform (1 Hz slow variation) | Beltless MEG and EEG studies, including older adults where heart-rate variability declines | Requires clean R peaks and a dedicated chest ECG (scalp-only EEG fails); inspiratory sign is approximate and becomes uncertain when vagal RSA is flat |
-| **Peripheral or SNIRF `aux` PPG** | `neuroresp ppg` | 1D finger, scanner, or SNIRF `aux` pulse trace (≥ 5 Hz, ≥ 24 s) | 4 Hz waveform | Breathing rate and cycle phase when only a pulse channel is recorded | Fails gate when modulation is absent; weak slow-RV tracking (r = 0.12), so unsuitable for breath depth; approximate RSA or `-RIAV` sign |
+| **Peripheral or SNIRF pulse** | `neuroresp ppg` | Finger, scanner or embedded pulse trace | 4 Hz waveform | Breathing rate and phase | Requires detectable changes in pulse height or timing. Poor guide to depth. |
 | **Continuous MEG head coils** | `neuroresp meg --source chpi` | Pre-MaxFilter Elekta cHPI or CTF HLC MEG | 4 Hz | Independent mechanical breath timing in raw MEG, even without ECG | Large head movements interrupt tracking; standalone inhalation sign is uncalibrated |
-| **CW & TD-moments fNIRS** | `neuroresp fnirs`, Shahbakhti et al. (2023) | Raw CW (`dataType 1`) or TD-moments (`dataType 301`) `.snirf` intensity | 4 Hz waveform (native clock for denoising) | Beltless fNIRS breath timing under Mayer waves, and post-SSR fast harmonic cleanup | Head-PPG requires ≥ 5 Hz and passing SCI; sub-5 Hz TD-fNIRS uses standardised direct `-OD`/`HbT` (`low_sampling_rate_warning`); approximate sign above 0.16 Hz |
+| **CW and TD-moments fNIRS** | `neuroresp fnirs`, Shahbakhti et al. (2023) | Raw SNIRF intensity or photon counts | 4 Hz waveform | Estimate breath timing and remove breathing effects from haemoglobin signals | When the pulse is weak, blood-pressure waves can obscure breathing. |
 
 ---
 
@@ -61,10 +61,10 @@ A passing quality grade means the trace tracks breathing reliably, while each se
 | **Chest or abdominal belt** | Reliable on clean belts | Reliable chest-wall cycles; offset from airway zero-flow across people | Expansion direction if known; offset from airway phase | Within-person proxy when strap fit and gain stay fixed | Prone to rail saturation; any detected clipping censors sigh rate |
 | **MRI slice stacks / volume motion** | Reliable within sampling and motion limits | Strong on quiet multiband and two-pass scans; volume logs alias at long TR | Flips with `PhaseEncodingDirection`; requires external reference | Within-person field excursion only; scales with body size across people | Can rescue timing of clipped belt sighs; absolute depth remains uncalibrated |
 | **ECG morphology + RSA** | Reliable across adult ageing when modulation passes QC | Reliable on stationary quiet ECG; flagged when rate shifts sharply | Approximate via RSA when sign gate resolves; ambiguous when RSA is flat | Uncalibrated cardiac morphology proxy | Unvalidated |
-| **Peripheral or SNIRF `aux` PPG** | Reliable when pulse and modulation gates pass (0.53 bpm median abs error) | Moderate to strong on clean rest (F1 0.76, PLV 0.72); bounded by `0.45 * heart_rate` | Approximate via RSA (`"rsa"`) or inverted pulse amplitude (`"riav"`) | Weak (median slow RV r = 0.12); do not use as breath depth | Unvalidated |
+| **Peripheral or SNIRF `aux` PPG** | Median absolute error of 0.53 breaths/min on usable recordings | Moderate to strong on clean rest (F1 0.76, PLV 0.72); limited by heart rate | Approximate via RSA (`"rsa"`) or inverted pulse amplitude (`"riav"`) | Weak (median slow RV r = 0.12); do not use as breath depth | Unvalidated |
 | **MEG head coils** | Reliable in quiet runs passing coil preflight | Varies with head stability; validated against ECG | Uncalibrated standalone; approximate when oriented by ECG | Mechanical head-motion excursion only | Unvalidated |
 | **Belt + MRI fusion** | Combines clean belt and MRI cycles inside the scan window | Strict within-sensor segments across switches and gaps | Follows source polarity when single-sensor; unknown when mixed | Withheld when belt and MRI units mix | Timing rescued; sigh rate censored whenever belt clipping occurs |
-| **CW & TD-moments fNIRS** | Reliable with passing cardiac SCI (CW head-PPG or ~4.8 Hz TD-moments direct `-OD`/`HbT`) | ECG-grade with head-PPG; moderate-to-strong under multi-channel TD-moments direct `-OD` | Approximate via `"rsa"`, `"riav"`, or direct `"optical_od"` above 0.16 Hz (ambiguous ≤ 0.16 Hz) | Uncalibrated optical proxy | Unvalidated |
+| **CW and TD-moments fNIRS** | Best when the pulse is clear | Varies with sampling rate and optode contact | Approximate from beat intervals, pulse amplitude or optical density | Uncalibrated | Unvalidated |
 
 Three MRI limits are worth checking before interpreting extracted traces:
 
@@ -76,7 +76,7 @@ Three MRI limits are worth checking before interpreting extracted traces:
 
 ## Benchmarks
 
-Reproducible ageing benchmark scripts, waveform overlays, and summary tables are included in `benchmarks/ecg_schumann/` (single-lead ECG vs. physical chest belts and NeuroKit2) and `benchmarks/fnirs_ds009191/` (Kernel Flow2 time-domain fNIRS vs. companion `aux` PPG across ages 18–87). Cohort validation papers covering sub-TR fMRI extraction, multi-echo `tedana` denoising, MEG head-coil tracking, and belt-versus-airflow mechanics will be linked here once preprinted.
+The [ECG benchmark](https://github.com/brain-body-cognition/neuroresp/tree/main/benchmarks/ecg_schumann) compares estimates with chest belts. The [TD-fNIRS benchmark](https://github.com/brain-body-cognition/neuroresp/tree/main/benchmarks/fnirs_ds009191) compares two estimates from the same recording without a belt.
 
 ### Peripheral PPG across five HARP cohorts
 
@@ -91,7 +91,7 @@ Reproducible ageing benchmark scripts, waveform overlays, and summary tables are
 | **BOAS**, thermistor airflow (sleep) | 25 / 31 | -1.15 | 6.56 | 60% | 0.67 | 0.51 | 0.18 |
 | **All recordings** | **169 / 226** | **-0.17** | **2.46** | **78%** | **0.76** | **0.72** | **0.12** |
 
-Three empirical boundaries apply to peripheral PPG:
+For analyses of individual breaths, consider how the pulse was recorded.
 
 - **Rate and phase, not breath depth:** Slow 6-second respiratory variation in PPG correlated weakly with simultaneous references (median slow RV *r* = **0.12** across all 169 scored runs). Do not treat PPG respiratory amplitude as tidal volume or slow CO₂ depth.
 - **Clinical and fast-breathing limits:** Quiet resting recordings (MULPA, HCP) gave the strongest agreement, whereas only 20 of 53 attempted BIDMC ICU recordings fell within 2 bpm. In BOAS sleep runs, thermistor reference rates reached 36 breaths/min at the 90th percentile, above the extractor's default 30 breaths/min (0.50 Hz) ceiling.
@@ -129,13 +129,13 @@ We tested whether scalp-only EEG could replace a chest ECG channel in `neuroresp
 
 ### fNIRS cross-cohort benchmarks and boundaries
 
-The frozen two-stage head-PPG hybrid and post-SSR denoising workflow were developed on MULPA v1.1 (57 adults, 443 runs, 39.99 h at 12.60 Hz against thoracic impedance) and evaluated without retuning across five external cohorts covering different hardware, sampling rates, and respiratory references. All values below are participant medians.
+For breath timing, start with raw intensities if available. In the von Lühmann recordings, pulse information improved timing compared with using total haemoglobin (HbT) alone. The method was developed on MULPA (443 runs from 57 adults, with thoracic impedance as the reference). The table gives participant medians using the same settings across datasets.
 
 | Cohort and method | N | Rate MAE (bpm) | Breath F1 (±1 s) | Phase PLV | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | **MULPA rest (12.6 Hz, hybrid)** | 57 | 0.12 | 0.962 | 0.854 | Matches 500 Hz chest ECG benchmark (F1 0.964, PLV 0.869) |
 | **MULPA motor (12.6 Hz, hybrid)** | 57 | 0.12 | 0.974 | 0.867 | Forehead-only subset retains F1 0.958, PLV 0.846 across all tasks |
-| **von Lühmann I (50 Hz, strict hybrid)** | 12 | 0.12 | 0.883 | 0.821 | Against chest belt; strict SCI >= 0.70, CV < 0.25 |
+| **von Lühmann I (50 Hz, hybrid)** | 12 | 0.12 | 0.883 | 0.821 | Chest belt reference |
 | von Lühmann I direct HbT | 12 | 0.47 | 0.686 | 0.344 | Direct optical fallback without head-PPG |
 | von Lühmann I naive broadband HbO | 12 | 10.78 | 0.664 | 0.331 | Locks onto ~0.10 Hz Mayer waves (9.38 bpm error in MULPA) |
 | von Lühmann I finger PPG | 14 | 1.23 | 0.725 | 0.399 | Simultaneous peripheral reference comparator |
@@ -144,14 +144,19 @@ The frozen two-stage head-PPG hybrid and post-SSR denoising workflow were develo
 | **DOMRIBrain visual (14.8 Hz, hybrid)** | 12 | 0.12 | 0.641 | 0.301 | Strong rate; capnography phase limited by uncalibrated gas transit delay |
 | Music processed Hb only (negative control) | 5 | n/a | 0.422 | 0.030 | Direct HbT only (no raw intensity); confirms raw pulsatile OD is needed |
 
-Four empirical boundaries guide practical use:
+**Sampling rate.** When we downsampled the von Lühmann recordings from 50 to 4 Hz, phase locking to the belt remained high (PLV 0.778–0.821). It fell to 0.650 at 3 Hz and 0.245 at 2.5 Hz. Aim for at least 5 Hz when recording. At lower rates, check `head_ppg_used` to see whether the pulse still supplied breath timing.
 
-- **Practical sampling floor (≥ 5 Hz):** Anti-alias downsampling the 12 strict von Lühmann runs from 50 Hz down to 4 Hz kept F1 between 0.873 and 0.902 and PLV between 0.778 and 0.821. Phase degraded sharply at 3 Hz (PLV 0.650) and failed at 2.5 Hz (PLV 0.245). Use **≥ 5 Hz** as the practical floor (ideally **≥ 8 to 10 Hz**) alongside cardiac SCI screening; runs below 5 Hz raise `low_sampling_rate_warning`.
-- **Mayer-wave separation:** In 45-second von Lühmann windows where continuous arterial blood pressure sat at 0.08 to 0.12 Hz while the breathing belt was ≥ 0.15 Hz, the strict hybrid locked strongly to the belt (PLV 0.801) and stayed decoupled from blood pressure (PLV 0.064), whereas direct HbT (0.399 vs 0.283) and naive HbO (0.360 vs 0.284) mixed both oscillations.
-- **Approximate RSA, RIAV, and direct optical polarity (ages 18–87) and capnography limits:** Orientating optical sign from optical `-RR` achieved signed onset F1 of 0.961 (MULPA rest), 0.975 (MULPA motor), and 0.876 (von Lühmann), with matched onset MAE of 0.36 to 0.40 s and median absolute phase offsets of 35° to 44° against belts/impedance. On 71 resting-state time-domain SNIRF runs spanning ages 18 to 87 (42 adults, OpenNeuro `ds009191`, Kernel Flow2 4.76 Hz TD-moments plus 9.52 Hz companion aux pulse), sign-locked direct optical `-OD` and inverted aux pulse amplitude (`-RIAV`) matched RSA polarity across the full adult lifespan with no significant age drift (`-RIAV` vs RSA slope +0.6°/decade, *p* = 0.82; `ΔOD` vs `RIAV` above 0.16 Hz mean −6.3°, *R* = 0.842, 22/22 same sign; median within-person repeat difference 10.7°). End-to-end, patched `neuroresp fnirs` and `neuroresp ppg` assigned `"approximate"` polarity to 54/71 fNIRS and 45/49 passing PPG runs (including all 6 RSA-dropout `RIAV`-only PPG runs), agreeing in waveform sign on **24/24 (100%)** rate-matched approximate pairs (median *r* = +0.51) while guarding slow-breathing Mayer-band rotations (`f_resp <= 0.16` Hz, where cranial optical phase rotated +106° within-subject at 0.135 Hz) and localised PC1 artefacts (`|r| < 0.50`) as `"ambiguous"`. In DOMRIBrain capnography, signed onset F1 was 0.351 (circular mean error +94°) and measured EtCO2 lag correlations were weak (r = 0.08 to 0.13, hitting the 20 s search boundary in short channels), showing that uncalibrated gas tubing transport delay prevents validating individual breath onset timing or fixing a slow CO2 time constant from those runs.
-- **Montage-dependent HbR injection under zero-lag SSR:** Held-out split-half fast respiratory variance (expressed as paired percent of original raw absolute concentration variance) shows that zero-lag joint short-channel PCA amplified fast breathing in long-channel HbR in MULPA in absolute units (12.9 to 18.1 × 10^-6 uM² at rest; 6.70 to 12.81 × 10^-6 uM² during motor action) because short and long HbR sat near quadrature (+89° rest, +94° motor). That amplification did not appear in DOMRIBrain (-21° visual, +7° holds) or relaxed-QC von Lühmann (+33°). Adding orthogonalised optical harmonics cut fast leakage sharply across every cohort while keeping held-out MULPA motor beta intact relative to ordinary SSR:
+**Blood pressure.** In 45-second intervals where blood pressure oscillated at 0.08–0.12 Hz and breathing was faster (≥ 0.15 Hz), the hybrid estimate followed the belt more closely than blood pressure (PLV 0.801 vs 0.064). The difference was smaller for HbT alone (0.399 vs 0.283).
 
-| Held-out fast variance (% of raw absolute uM²) | Zero-lag SSR | SSR + optical | Lagged FIR (±3 s) | tCCA | Short-to-long HbR lag |
+**Inspiratory timing.** With beat intervals used to identify inspiration, onset F1 was 0.961 at rest and 0.975 during movement in MULPA, and 0.876 against the von Lühmann belt. Matched onsets differed by 0.36–0.40 s on average. Median absolute phase differences were 35–44°. Allow for this uncertainty when assigning events to inspiration or expiration.
+
+**Capnography.** In DOMRIBrain the estimated rate was close to the capnogram rate, but onset F1 was only 0.351. Gas took an unknown time to reach the analyser, so the phase difference cannot be attributed to the optical estimate alone.
+
+#### Does short-channel regression remove breathing?
+
+In MULPA, the short and long channels differed by about a quarter of a breathing cycle in HbR. Subtracting the short-channel signal at zero lag increased respiratory variance in the long channels. Adding terms for breathing phase reduced it. Values above 100% mean that more respiratory variance remained after regression than was present in the raw signal.
+
+| Respiratory variance remaining in held-out data (% of raw) | Zero-lag SSR | SSR + optical | Lagged FIR (±3 s) | tCCA | Short-to-long HbR lag |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | MULPA rest HbO / HbR (N = 57) | 15% / **140%** | **5% / 53%** | 1% / 13% | 10% / 66% | +89° |
 | MULPA motor HbO / HbR (N = 57) | 22% / **181%** | **7% / 72%** | 2% / 25% | 12% / 85% | +94° |
@@ -159,23 +164,18 @@ Four empirical boundaries guide practical use:
 | DOMRIBrain hold HbO / HbR (N = 13) | 14% / 33% | **8% / 29%** | 1% / 14% | 4% / 28% | +7° |
 | von Lühmann relaxed QC HbO / HbR (N = 10) | 29% / 78% | **25% / 29%** | 25% / 30% | 32% / 45% | +33° |
 
-Within-band (0.12 to 0.50 Hz) MULPA fast leakage fell from 41% HbO and 108% HbR after zero-lag joint SSR PCA down to 2.7% HbO and 6.9% HbR with orthogonalised optical harmonics. Held-out MULPA motor-execution median beta stayed unchanged between ordinary SSR (HbO +0.079 uM, HbR -0.035 uM) and SSR + optical harmonics (HbO +0.079 uM, HbR -0.036 uM), whereas lagged FIR attenuated motor HbO beta to +0.065 uM (and visual HbR in DOMRIBrain from -0.025 to -0.015 uM). Slow 0.01 to 0.05 Hz RV denoising yielded only modest out-of-sample gains on 3 to 9 minute MULPA runs (72% to 62% of raw HbO slow variance), so `--include-slow-rv` remains opt-in.
+Lower residual variance can come at a cost. In MULPA, the median motor response in HbO was 0.079 µM with short-channel regression alone and with added breathing terms. It fell to 0.065 µM with the lagged filter. For short runs, start with the default breathing terms. The slower respiratory variation model gave only modest gains over 3–9 minutes.
 
-### Belt-free lifespan TD-fNIRS across adult ageing (OpenNeuro `ds009191`)
+<a id="belt-free-lifespan-td-fnirs-across-adult-ageing-openneuro-ds009191"></a>
 
-Large wearable optical cohorts increasingly omit external respiratory belts while recording both sub-5 Hz time-domain moments (`dataType = 301`, 0th-moment integrated photon counts) across cortical optodes and a faster companion `aux` pulse channel (`nirs-physio_counts`) inside the same SNIRF file (Chekin et al., 2026). Because direct cortical blood-volume waves (`< 0.55` Hz) and beat-to-beat cardiac modulation (`> 0.55` Hz) occupy disjoint frequency bands, evaluating `neuroresp fnirs extract` against `neuroresp ppg` provides an internal cross-band check across the adult lifespan (`benchmarks/fnirs_ds009191/`).
+### How closely do fNIRS and a separate pulse channel agree?
 
-Across a stratified 48-participant resting-state sample (`task-restinscape`, eight adults per decade from 18 to 87 years on Kernel Flow2 headsets at 4.76 Hz TD-moments and 9.52 Hz `aux` PPG), three physiological patterns emerged:
+In [OpenNeuro ds009191](https://openneuro.org/datasets/ds009191), 48 adults aged 20–80 had simultaneous time-domain fNIRS and pulse recordings. The pulse channel yielded a breathing estimate for 25. No belt was available to tell which estimate was closer to the true breathing rate.
 
-- **Cross-band concordance and signed phase lock:** Companion `aux` PPG passed physical modulation QC evenly across age decades, agreeing closely in rate and signed waveform with direct cortical TD-fNIRS (including 19 of 19 positive signed matches where both modalities resolved `"approximate"` polarity).
-- **Resilience to midlife vagal RSA decline:** Beat-interval RSA modulation fell by roughly half after age 50 (Spearman ρ = −0.43, *p* = 0.0029), whereas pulse-amplitude SNR stayed age-invariant (ρ = +0.004, *p* = 0.98) and the count of cardiac-coupled cortical optode pairs (`SCI >= 0.70`) roughly tripled in older adults (ρ = +0.63, *p* < 10⁻⁵).
-- **Direct fNIRS resolves fast breathing above PPG's cardiac Nyquist ceiling:** Four of the five runs diverging by more than 2.5 breaths/min occurred in older adults combining slow resting heart rates (53 to 69 beats/min) with genuinely fast resting breathing (18 to 30 breaths/min in the unaliased 9.52 Hz optical spectrum). Direct 4.76 Hz fNIRS tracked those fast cycles directly, whereas beat-sampled PPG approached or hit its cardiac Nyquist bound (`0.45 * heart_rate`).
+| Comparison | Result |
+| --- | --- |
+| Median absolute rate difference across 25 pairs | 0.47 breaths/min (IQR 0.12–2.23) |
+| Rates within 1 and 2.5 breaths/min | 15 of 25 and 20 of 25, respectively |
+| Positive zero-lag correlation when both signs were approximate | 20 of 22 overall, including all 19 within 2.5 breaths/min |
 
-| Endpoint (`N = 48` stratified, 8 per decade, ages 18–87) | Result | Notes |
-| :--- | ---: | :--- |
-| Companion `aux` PPG modulation QC pass rate | 25 / 48 (52.1%) | Flat across decades (50% in 18–29 and 70–87) |
-| Cross-band median `|fNIRS − PPG|` rate difference (`n = 25`) | **0.47 bpm** | IQR 0.12 to 2.23 bpm (0.76 bpm median `|Δ|` on 22 gated runs) |
-| Rate concordance within ≤ 2.5 bpm / ≤ 1.0 bpm (`n = 25`) | **80.0%** / **60.0%** | 4 of 5 >2.5 bpm cases are slow-HR fast breathers |
-| Concordant waveform correlation (`n = 20`, zero-lag / ≤ 3.5 s lag) | **+0.54** / **0.63** | IQR 0.50 to 0.85, up to *r* = 0.955 (19 / 19 signed polarity match) |
-| SCI-passing optode pairs (`SCI >= 0.70`, under 50 vs. 60–87 yr) | ~112–180 vs. **566–587** | Spearman ρ = +0.63 with age (*p* = 1.9 × 10⁻⁶) |
-| Long-channel `denoise_fnirs` total variance removed (HbO / HbR) | **78%** / **74%** | Narrowband `f_resp ± 0.05` Hz power cut by 40% HbO / 12% HbR |
+Four of the 48 fNIRS estimates used the scalp pulse, including three of the 25 paired estimates. The two methods can therefore share pulse information. In four older participants with large discrepancies, three fNIRS rates approached the pulse algorithm’s upper limit and one exceeded it. See the [sample, individual discrepancies and age associations](https://github.com/brain-body-cognition/neuroresp/tree/main/benchmarks/fnirs_ds009191).

@@ -1,11 +1,11 @@
 """Stratified 48-participant lifespan TD-fNIRS vs. aux PPG benchmark on OpenNeuro ds009191.
 
-Streams 48 resting-state (`task-restinscape`) Kernel Flow2 SNIRF recordings (8 adults per decade
+Streams 48 resting-state (`task-restinscape`) Kernel Flow2 SNIRF recordings (8 adults per age group
 across 18-29, 30-39, 40-49, 50-59, 60-69, and 70-87 years) from the public OpenNeuro S3 bucket
-(`s3://openneuro.org/ds009191`), compares direct cortical 4.76 Hz TD-moments extraction
+(`s3://openneuro.org/ds009191`), compares 4.76 Hz TD-moments extraction
 (`respiration_from_fnirs`) against companion 9.52 Hz `nirs-physio_counts` pulse extraction
 (`respiration_from_ppg`), evaluates long-channel `denoise_fnirs`, and writes `summary.csv` and
-a 60-second showcase overlay (`waveform.csv`).
+the highest-correlating 60-second example window (`waveform.csv`).
 """
 
 from __future__ import annotations

@@ -38,9 +38,7 @@ No. `neuroresp meg` requires a dedicated chest ECG channel or active MEG head-po
 
 ## When should I use `neuroresp ppg`, and why does PPG not measure breath depth?
 
-Use `neuroresp ppg` when your recording includes a finger or scanner pulse oximeter sampled at 5 Hz or faster (at least 24 seconds) without a breathing belt or chest ECG, and you need **breathing rate** or **within-cycle phase**. Across 226 paired HARP recordings from five cohorts, 169 passed the cardiac prominence and modulation gates with 0.53 breaths/min median absolute rate error, 78% within 2 breaths/min, breath F1 0.76, and PLV 0.72. Unmodulated or flat pulse traces raise an error rather than returning noise.
-
-Peripheral pulse amplitude is heavily influenced by local vasomotor tone, perfusion, and strap pressure, so slow respiratory variation in PPG correlated weakly with simultaneous references across the five cohorts (median slow RV *r* = 0.12). Treat PPG outputs as a rate and phase tracker (passing `--slow none` if you feed `respiration.csv` into `neuroresp denoise`), not as a measure of breath depth or slow vascular CO₂ variation. Similarly, approximate RSA sign on PPG had modest signed inspiratory-onset agreement on CapnoBase (F1 0.58, median 0.38 s early), so verify polarity externally if exact inspiratory onset matters.
+Use a finger, scanner or embedded SNIRF pulse channel to estimate breathing rate and phase when you lack a belt. Pulse height also varies with blood flow and sensor pressure, so it is a poor guide to breath depth. See [PPG outputs](outputs.md#peripheral-ppg-neuroresp-ppg).
 
 ## How should I choose `--delay-s` in `neuroresp capno`?
 
@@ -58,12 +56,12 @@ From that single breathing state, the sensor layer generates calibrated airflow,
 
 ## What sampling rate and file format does `neuroresp fnirs` need?
 
-Supply a raw `.snirf` file (after installing `pip install "neuroresp[fnirs]"`) in either continuous-wave (`dataType = 1`) or time-domain moments (`dataType = 301`, selecting the 0th-moment integrated photon-count `sum` channels while excluding picosecond time-of-flight `mean` and `variance` moments, as on Kernel Flow2) format, or a raw optical intensity matrix. Head-PPG breath extraction requires **5 Hz or faster** (ideally 8 to 12+ Hz) alongside optode pairs passing cardiac Scalp Coupling Index (`SCI >= 0.70`) and intensity CV (`< 0.25`) checks. Recordings sampled below 5 Hz (such as 4.76 Hz TD-moments caps) raise `low_sampling_rate_warning` and use variance-standardised SCI-weighted direct `-OD` and `HbT` cues; when the SNIRF file also embeds a faster `aux` pulse channel (such as 9.52 Hz `nirs-physio_counts`), `neuroresp ppg file.snirf` recovers an independent cardiac-band respiratory trace on the shared recording clock.
+Use raw continuous-wave or TD-moments SNIRF files, or pass intensities in Python. Below 5 Hz you get a warning. The software still uses the pulse if it can follow its modulation. Check [`head_ppg_used`](outputs.md#fnirs-optical-extraction-and-denoising-neuroresp-fnirs).
 
 ## Why can zero-lag short-channel regression amplify fast breathing in HbR, and should I pass `--include-slow-rv`?
 
-Short scalp channels (~8 mm) and long cortical channels (~35 to 37 mm) can sit out of phase at breathing frequencies. When short and long HbR are near quadrature (as in MULPA), broadband zero-lag SSR fitted mainly to slow drift subtracts an out-of-phase respiratory wave and injects fast breathing into long-channel HbR in absolute units. This effect is montage-dependent and did not occur in cohorts with smaller short-to-long phase lag (such as DOMRIBrain or relaxed-QC von Lühmann). `neuroresp fnirs denoise` adds orthogonalised fast optical harmonics on top of joint short-channel PCA, fixing the injection without attenuating task responses. Leave `--include-slow-rv` off by default on 3 to 9 minute runs because short runs contain too few 0.01 to 0.05 Hz cycles for reliable out-of-sample slow lag fits; enable it only on longer runs.
+The breathing rhythm can peak at different times in scalp and deeper signals. Subtracting one from the other can then increase the oscillation. Keep the default harmonics for short runs. Add `--include-slow-rv` only if the recording captures enough slow cycles to estimate their effect.
 
 ## Does `neuroresp fnirs` tell inhalation from exhalation?
 
-With `orient_polarity=True` (the default), `respiration_from_fnirs()` resolves approximate inspiratory sign along a three-step physiological hierarchy recorded in `polarity_source`: optical `-RR` (`"rsa"`, margin >= 0.20), inverted head-PPG pulse amplitude (`"riav"`, strong cue with margin >= 0.20 when RSA drops out in older adults), or sign-locked cranial venous `-OD` drainage (`"optical_od"`, global coherence `|r| >= 0.50` and `f_resp_hz > 0.16` Hz; slow breathing at `<= 0.16` Hz is marked `"ambiguous"` to guard against Mayer-band phase rotation). Because vascular transit and autonomic coupling still leave ~35° to 44° phase offsets relative to chest belts, treat `polarity_known: "approximate"` as a consistent sign orientation rather than spirometric airway zero-flow.
+Approximately. Check [`polarity_known` and `polarity_source`](outputs.md#fnirs-optical-extraction-and-denoising-neuroresp-fnirs). If the sign is ambiguous, avoid labelling inspiration and expiration. For precise onset timing, record airflow.

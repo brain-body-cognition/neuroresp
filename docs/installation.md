@@ -41,6 +41,10 @@ Third, the native NIfTI header must define an orthogonal voxel grid in millimetr
 
 ## Input requirements for fNIRS
 
-`neuroresp fnirs` expects a raw continuous-wave `.snirf` recording containing one `nirs` group, one continuous data block (`dataType = 1`), a regular increasing time axis, positive source-detector distances from 2D or 3D probe coordinates, and the same distinct wavelengths at every optode pair.
+TD-moments SNIRF and embedded pulse support were added after v0.4.0. To use them, install from the repository with `python -m pip install "neuroresp[fnirs] @ git+https://github.com/brain-body-cognition/neuroresp.git@main"`.
 
-Head-PPG breath extraction requires a native sampling rate of at least 5 Hz (ideally 8 to 12+ Hz) so the ~1.2 Hz cardiac pulse is resolved cleanly across optode pairs passing cardiac Scalp Coupling Index (`SCI >= 0.70`) and intensity CV (`< 0.25`) screening. Runs sampled below 5 Hz raise `low_sampling_rate_warning`, and recordings without a measurable cardiac pulse (including already-processed haemoglobin series that lack raw pulsatile optical intensity) fall back to weaker direct optical cues rather than head-PPG.
+For `neuroresp fnirs`, use a raw SNIRF file with one NIRS group and one continuous data block. Supply continuous-wave intensity (`dataType = 1`) or time-domain moments (`dataType = 301`). For the latter, the reader uses integrated photon counts (`sum`) and ignores the mean and variance of photon arrival times.
+
+The time axis must increase regularly. Each source–detector pair needs a positive separation from 2D or 3D coordinates and the same set of distinct wavelengths. An embedded pulse channel can be read separately with `neuroresp ppg`.
+
+For new recordings, aim for at least 5 Hz to capture the pulse. At lower rates, check [which signal supplied breath timing](outputs.md#fnirs-optical-extraction-and-denoising-neuroresp-fnirs).

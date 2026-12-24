@@ -22,12 +22,9 @@
 
 ---
 
-`neuroresp` is a suite of physics-based Python tools for neuroimaging studies where breathing is missing, distorted, or contaminating brain signals:
+If your respiratory belt failed during a scan, you may still be able to recover breathing from the images. In fMRI, breathing shifts the magnetic field and makes the head appear to move. `neuroresp` uses that apparent motion to estimate when each breath occurred.
 
-- **Recover breathing from brain scans and companion channels:** Extract breathing from raw multiband or single-band fMRI slices (`extract`), fast-TR motion logs (`motion`), chest ECG or MEG head-position coils (`meg`), continuous-wave or TD-moments fNIRS caps (`fnirs`), peripheral or SNIRF `aux` pulse oximetry (`ppg`), and expired CO₂ capnograms (`capno`), or bridge clipped scanner belts with fMRI breaths from the same scan (`fuse`).
-- **Remove respiratory artefacts from fMRI and fNIRS:** Build fast breath-phase and slow vascular regressors for `fMRIPrep`, `nilearn`, and post-`tedana` multi-echo pipelines (`denoise`), clean residual fast breathing after short-separation regression in fNIRS (`fnirs denoise`), and strip thoracic field shifts from framewise displacement before volume censoring (`motion`).
-
-Every tool runs in pure NumPy and SciPy with no training data, writing breath tables, BIDS-style physiology streams, and visual quality reports in one shared format.
+You can also recover breathing from fNIRS, ECG, pulse recordings and MEG head motion, or analyse a belt, airflow trace or capnogram directly. Use the resulting trace to study breathing or to model its effects on fMRI and fNIRS signals.
 
 ![Real human recordings: breathing recovered from brain scans and ECG vs. direct references](https://raw.githubusercontent.com/brain-body-cognition/neuroresp/main/docs/figures/hero_real_overlays.png)
 
@@ -42,8 +39,8 @@ Every tool runs in pure NumPy and SciPy with no training data, writing breath ta
 | **Six-parameter motion file** | [`neuroresp motion`](https://brain-body-cognition.github.io/neuroresp/usage/#motion-tracking-and-fd-decensoring) | Tracks breathing at short TRs, separates field shifts from nodding, and strips respiratory shifts from FD |
 | **Clipped belt + fMRI (+ optional ECG)** | [`neuroresp fuse`](https://brain-body-cognition.github.io/neuroresp/usage/#hybrid-belt-and-mri-cycle-fusion) | Bridges clipped belt stretches with MRI B0 cycles from the same scan |
 | **MEG or EEG (ECG or Elekta cHPI / CTF HLC)** | [`neuroresp meg`](https://brain-body-cognition.github.io/neuroresp/usage/#recover-breathing-from-meg-and-eeg) | Recovers breathing from QRS morphology, RSA, and continuous head-coil motion |
-| **Raw CW or TD-moments fNIRS (`.snirf`)** | [`neuroresp fnirs`](https://brain-body-cognition.github.io/neuroresp/usage/#extract-and-denoise-breathing-in-fnirs) | Recovers breath timing from SCI-screened optical channels and cleans fast breathing after short-channel PCA |
-| **Peripheral or SNIRF `aux` PPG** | [`neuroresp ppg`](https://brain-body-cognition.github.io/neuroresp/usage/#recover-breathing-from-peripheral-ppg) | Recovers breathing rate and cycle phase from pulse amplitude and RSA with modulation QC |
+| **Raw CW or TD-moments fNIRS (`.snirf`)** | [`neuroresp fnirs`](https://brain-body-cognition.github.io/neuroresp/usage/#extract-and-denoise-breathing-in-fnirs) | Estimates breath timing and removes breathing effects from haemoglobin signals |
+| **Peripheral or SNIRF `aux` PPG** | [`neuroresp ppg`](https://brain-body-cognition.github.io/neuroresp/usage/#recover-breathing-from-peripheral-ppg) | Recovers breathing rate and cycle phase from pulse height and beat intervals |
 | **Capnogram / expired CO₂** | [`neuroresp capno`](https://brain-body-cognition.github.io/neuroresp/usage/#measure-end-tidal-co2-and-capnography) | Extracts breath-resolved EtCO₂, Phase III plateau slopes, gas delays, and EtCO₂ confounds |
 | **Full BIDS study** | [`neuroresp batch`](https://brain-body-cognition.github.io/neuroresp/usage/#batch-processing-and-slurm-arrays) | Discovers runs, executes locally or on Slurm, and builds cohort QC tables |
 
@@ -54,6 +51,8 @@ python -m pip install neuroresp
 ```
 
 Install `python -m pip install "neuroresp[meg]"` for raw MEG/EEG files (MNE), or `python -m pip install "neuroresp[fnirs]"` for `.snirf` optical files.
+
+TD-moments SNIRF and embedded pulse support were added after v0.4.0. To use them, install from the repository with `python -m pip install "neuroresp[fnirs] @ git+https://github.com/brain-body-cognition/neuroresp.git@main"`.
 
 ---
 
@@ -132,13 +131,13 @@ neuroresp meg sub-01_task-rest_meg.fif --ecg-ch ECG001 --out derivatives/neurore
 
 ## Recover breathing and clean haemoglobin in fNIRS (`neuroresp fnirs`)
 
-Because slow ~0.10 Hz Mayer blood-pressure waves frequently overpower breathing in direct haemoglobin traces, `neuroresp fnirs extract` screens optode pairs by cardiac Scalp Coupling Index (SCI) and tracks the ~1.2 Hz arterial heartbeat as a head-mounted PPG (with physical spline modulation QC) alongside direct optical cues. Both continuous-wave (`dataType = 1`) and time-domain moments (`dataType = 301`, 0th-moment photon counts, e.g. Kernel Flow2) `.snirf` recordings are supported, with approximate inspiratory sign resolved from optical RSA, pulse-amplitude RIAV, or cranial venous `-OD` drainage (`> 0.16` Hz).
+Breathing changes blood volume in the head and affects the timing and strength of the pulse. Slow changes in blood pressure can obscure the breathing rhythm in haemoglobin signals. When the heartbeat is visible, `neuroresp fnirs extract` can follow changes from beat to beat to estimate breath timing.
 
-Standard short-separation regression (SSR) can leave substantial fast respiratory variance in long-channel HbO, or inject fast breathing into HbR when scalp and cortical HbR sit out of phase. `neuroresp fnirs denoise` pairs joint short-channel PCA with orthogonalised optical respiratory harmonics to remove residual fast breathing while preserving cortical task responses.
+Use raw continuous-wave (CW) or time-domain (TD-moments) SNIRF files. If the file contains a separate pulse channel, `neuroresp ppg` gives you a second estimate to compare with the first. To remove breathing effects from haemoglobin signals, `neuroresp fnirs denoise` models the part of the breathing rhythm that short channels miss.
 
-![Belt-free time-domain fNIRS vs. companion aux PPG across the adult lifespan](docs/figures/readme_fnirs_ds009191.png)
+![Breathing traces and rate estimates from TD-fNIRS and a companion pulse channel](docs/figures/readme_fnirs_ds009191.png)
 
-*Figure 6. Left: signed 4.76 Hz cortical TD-fNIRS breathing waveform (`neuroresp fnirs extract`, amber) overlaid on independent 9.52 Hz companion `aux` pulse extraction (`neuroresp ppg`, teal) in a 79-year-old adult with no external belt (OpenNeuro `ds009191`, Kernel Flow2). Right: cross-band rate concordance across a stratified 48-participant lifespan sample (ages 18–87); four of the five >2.5 bpm divergences occur in bradycardic older fast breathers where direct fNIRS resolves fast breathing above beat-sampled PPG's cardiac Nyquist ceiling.*
+*Figure 6. Breathing estimated from fNIRS and a pulse channel recorded at the same time. Left, the 60-second window with the highest correlation in a 79-year-old participant (r = 0.94, full recording r = 0.88). Right, 25 of 48 participants had usable pulse estimates. The median absolute difference was 0.47 breaths/min. No belt was recorded, so the [comparison](benchmarks/fnirs_ds009191/) measures agreement between estimates.*
 
 ```sh
 neuroresp fnirs extract sub-01_task-motor_nirs.snirf --out derivatives/neuroresp/sub-01/fnirs
@@ -151,7 +150,7 @@ neuroresp fnirs denoise sub-01_task-motor_nirs.snirf --resp derivatives/neurores
 
 When a neuroimaging study records a pulse oximeter (BIDS physio, CSV/TSV, or an embedded SNIRF `aux` pulse channel such as `nirs-physio_counts`) or nasal capnograph, `neuroresp` exports both into the same breath table and BIDS-physio format:
 
-- **`neuroresp ppg`** recovers breathing rate and cycle phase from pulse amplitude and beat intervals while enforcing modulation quality gates (use PPG for rate and phase, not breath depth).
+- **`neuroresp ppg`** recovers breathing rate and cycle phase from pulse amplitude and beat intervals. Pulse height is a poor guide to breath depth.
 - **`neuroresp capno`** extracts breath-resolved end-tidal CO₂, late-expiratory Phase III plateau slopes, gas-delay estimates, hold masks, and lagged EtCO₂ confound matrices.
 
 ```sh

@@ -184,7 +184,7 @@ rescued = fuse_waveforms(
 
 ## Recover breathing from peripheral PPG
 
-`neuroresp ppg` estimates breathing rate and cycle phase from a peripheral or optical pulse oximeter (PPG) sampled at 5 Hz or faster, with at least 24 seconds of continuous pulse data. For BIDS physiology files with a JSON sidecar, it auto-detects a unique column named `cardiac`, `pulse`, `ppg`, `pleth`, `photoplethysmograph`, or `nirs-physio_counts` (case-insensitive) and inherits `SamplingFrequency` and `StartTime`. For SNIRF (`.snirf`) files (`neuroresp[fnirs]`), it reads an embedded `aux` pulse channel directly (such as Kernel Flow2 `nirs-physio_counts` at ~9.5 Hz) using its native `aux` time vector. For delimited CSV or TSV files, pass `--fs` and pick the pulse channel with `--column` when multiple columns are present.
+Use `neuroresp ppg` with a finger or scanner pulse trace, or an embedded SNIRF pulse channel. BIDS files supply timing through the JSON sidecar. SNIRF files use the pulse channel’s own timestamps and require the [SNIRF installation](installation.md#input-requirements-for-fnirs). For plain CSV or TSV files, specify the sampling rate and select a column if needed.
 
 ```sh
 # BIDS physio file (auto-detects the pulse column from the sidecar)
@@ -204,7 +204,7 @@ neuroresp ppg pulse.csv --fs 50 --column pleth --out derivatives/neuroresp/sub-0
 | `--fs FLOAT` | Sidecar / SNIRF | Sampling rate in Hz for a delimited CSV or TSV recording |
 | `--no-plot` | `False` | Skip saving the four-panel `qc.png` report |
 
-The extractor checks cardiac spectral prominence and tests both pulse amplitude and midpoint negative RR intervals against physical curvature, sampling, and spectral noise floors before returning an estimate. Recordings without measurable respiratory modulation raise an error rather than returning a fabricated waveform. Missing samples and sustained flat rail holds (2 s or longer) split the recording into separate spans. Because peripheral PPG tracks slow respiratory variation weakly (median r = 0.12 across five HARP cohorts), use PPG for breathing rate and within-cycle phase (or fast RETROICOR with `--slow none` in `neuroresp denoise`), not for breath depth.
+Check the [PPG output](outputs.md#peripheral-ppg-neuroresp-ppg) for gaps and usable recording time. If the pulse does not vary enough to estimate breathing, the command reports an error. Use `--slow none` when building phase regressors from PPG.
 
 In Python, call `respiration_from_ppg()` directly on a 1D pulse array:
 
@@ -221,7 +221,7 @@ resp, breaths, summary = respiration_from_ppg(
 )
 ```
 
-Pass `orient_polarity=False` to skip approximate sign orientation (`rsa` when both cues pass, or inverted `riav` pulse amplitude when RSA drops out), or adjust `band_hz` (within `(0, 0.60]` Hz and below half the output sampling rate) when studying slower or faster breathing within the cardiac Nyquist bound (`0.45 * heart_rate`).
+Pass `orient_polarity=False` to leave the sign unchanged. Adjust `band_hz` to narrow the range of breathing rates.
 
 ---
 
@@ -334,7 +334,7 @@ write_meg_physio_bids("derivatives/neuroresp/sub-01/meg", res, prefix="sub-01_ta
 
 ## Extract and denoise breathing in fNIRS
 
-Install the optional SNIRF dependency with `python -m pip install "neuroresp[fnirs]"` (`h5py>=3.10`) to read `.snirf` recordings from the CLI or via `load_snirf()`. In-memory optical intensity arrays passed directly to `respiration_from_fnirs()` and `denoise_fnirs()` work without `h5py`.
+For CW or TD-moments SNIRF files, follow the [installation instructions](installation.md#input-requirements-for-fnirs). In-memory intensities do not require `h5py`.
 
 ```sh
 # 1. Recover breathing from raw continuous-wave optical intensities (>= 5 Hz recommended)
@@ -360,9 +360,9 @@ neuroresp fnirs denoise sub-01_task-motor_nirs.snirf \
 | `denoise` | `--n-short-pcs INT` | `6` | Maximum joint short-channel (HbO + HbR) principal components |
 | `denoise` | `--include-slow-rv` | `False` | Opt-in slow 6 s RV convolved with the Birn RRF (best reserved for longer runs) |
 
-`neuroresp fnirs extract` accepts both continuous-wave (`dataType = 1`) and time-domain moments (`dataType = 301`, selecting the 0th-moment integrated photon-count `sum` channels while excluding picosecond time-of-flight `mean` and `variance` moments) SNIRF files. It converts optical intensities to natural-log optical density, screens pairs by intensity CV (`< 0.25`) and cardiac SCI (`>= --sci-min`), tests cardiac pulse amplitude and inter-beat RSA against physical spline and spectral noise floors, and falls back to direct optical cues (`head_ppg_used: false`) when cardiac modulation is unmeasurable or sub-Nyquist. Native sampling rates below 5 Hz set `low_sampling_rate_warning: true` in `summary.json`.
+Check `head_ppg_used` in `summary.json` to see whether timing came from the scalp pulse or directly from optical changes. A [low sampling rate warning](outputs.md#fnirs-optical-extraction-and-denoising-neuroresp-fnirs) can occur in either case.
 
-`neuroresp fnirs denoise` aligns any respiratory tracker covering the SNIRF optical timestamps (including either `neuroresp fnirs extract` or a companion `neuroresp ppg` extraction from the same SNIRF file's `aux` group), writes cleaned long-channel HbO and HbR tables (`hbo_clean.tsv.gz`, `hbr_clean.tsv.gz`) plus `confounds.tsv` into a separate `--out` directory, and preserves channel means. Keep fast harmonics as the default on typical 3 to 9 minute task or resting runs; add `--include-slow-rv` only on longer runs that contain enough 0.01 to 0.05 Hz cycles to estimate slow lag weights reliably.
+For `--resp`, use the fNIRS extraction or a pulse estimate covering the same timestamps. Write the cleaned HbO and HbR tables and confounds to a separate directory. For short recordings, keep the default settings.
 
 In Python, load a SNIRF recording with `load_snirf()` or pass raw intensity matrices directly:
 
@@ -395,7 +395,7 @@ cleaned = denoise_fnirs(
 )
 ```
 
-Pass `orient_polarity=False` to `respiration_from_fnirs()` if you want to skip approximate sign orientation (`rsa`, `riav`, or direct `optical_od` above 0.16 Hz), or `edge_s` to `denoise_fnirs()` to trim symmetric boundary seconds before fitting. See [Tutorial 6](tutorials/fnirs-optical-respiration.md) for a complete walkthrough using two-layer simulated fNIRS data.
+Use `orient_polarity=False` to leave the sign unchanged or `edge_s` in `denoise_fnirs()` to trim both ends before fitting. [Tutorial 6](tutorials/fnirs-optical-respiration.md) walks through a simulated recording.
 
 ---
 

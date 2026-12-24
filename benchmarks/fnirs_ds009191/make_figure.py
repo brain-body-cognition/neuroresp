@@ -1,4 +1,4 @@
-"""Generate README TD-fNIRS lifespan validation figure from OpenNeuro ds009191 outputs."""
+"""Generate README TD-fNIRS rate comparison figure from OpenNeuro ds009191 outputs."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def main() -> None:
 
     passed = df[df["ppg_passed"]].copy()
     conc = passed[passed["abs_rate_diff_bpm"] <= 2.5]
-    fast = passed[passed["abs_rate_diff_bpm"] > 2.5]
+    divergent = passed[passed["abs_rate_diff_bpm"] > 2.5]
 
     fig = plt.figure(figsize=(13.5, 4.7), facecolor="white")
     gs = fig.add_gridspec(1, 2, width_ratios=[1.52, 1.0], wspace=0.23)
@@ -48,7 +48,7 @@ def main() -> None:
         w_ppg,
         color="#006d77",
         lw=2.1,
-        label="9.52 Hz companion aux PPG (>0.55 Hz pulse + RSA)",
+        label="Pulse channel (9.52 Hz)",
         zorder=2,
     )
     ax.plot(
@@ -56,12 +56,12 @@ def main() -> None:
         w_fnirs,
         color="#b45309",
         lw=1.9,
-        label=f"4.76 Hz cortical TD-fNIRS (<0.55 Hz -OD/HbT, r = +{r_win:.2f})",
+        label=f"TD-fNIRS (4.76 Hz), window r = {r_win:.2f}",
         zorder=3,
     )
     ax.set_xlim(0, 60)
     ax.set_ylim(-2.6, 3.8)
-    ax.set_xlabel("Representative 60-second resting window (s), older adult (age 79)", fontsize=10.5)
+    ax.set_xlabel("Highest-correlating 60-second window (s), age 79", fontsize=10.5)
     ax.set_ylabel("z-score (signed)", fontsize=10.5)
     ax.set_title(
         "A   TD-fNIRS vs. aux PPG",
@@ -74,7 +74,7 @@ def main() -> None:
     ax.text(
         1.0,
         1.035,
-        "13.0 bpm  ·  full-run r = +0.88  ·  19/19 signed",
+        "Full recording r = 0.88",
         transform=ax.transAxes,
         ha="right",
         va="bottom",
@@ -84,32 +84,32 @@ def main() -> None:
     )
     ax.legend(loc="upper left", frameon=False, ncol=1, fontsize=9.0)
 
-    # Panel B: Lifespan frequency-disjoint rate agreement (ages 18-87)
+    # Panel B: Paired rate estimates
     ax2 = fig.add_subplot(gs[1])
     lims = [6.5, 33.2]
-    ax2.plot(lims, lims, "--", color="#94a3b8", lw=1.2, zorder=1, label="1:1 rate identity")
+    ax2.plot(lims, lims, "--", color="#94a3b8", lw=1.2, zorder=1, label="Equal rates")
     sc = ax2.scatter(
         conc["ppg_rate_bpm"],
         conc["fnirs_rate_bpm"],
         c=conc["age"],
         cmap="viridis",
-        vmin=18,
-        vmax=87,
+        vmin=20,
+        vmax=80,
         s=58,
         edgecolors="white",
         linewidths=0.7,
         zorder=3,
-        label=f"Within 2.5 bpm ({len(conc)}/{len(passed)}, 80%)",
+        label=f"Within 2.5 breaths/min (n = {len(conc)})",
     )
     ax2.scatter(
-        fast["ppg_rate_bpm"],
-        fast["fnirs_rate_bpm"],
+        divergent["ppg_rate_bpm"],
+        divergent["fnirs_rate_bpm"],
         facecolors="none",
         edgecolors="#b45309",
         s=68,
         linewidths=1.7,
         zorder=4,
-        label=">2.5 bpm (4/5 slow-HR fast breathers)",
+        label=f"Over 2.5 breaths/min (n = {len(divergent)})",
     )
     cb = fig.colorbar(sc, ax=ax2, pad=0.025, fraction=0.046)
     cb.set_label("Age (yr)", fontsize=9.2)
@@ -117,9 +117,9 @@ def main() -> None:
     ax2.set_xlim(lims)
     ax2.set_ylim(lims)
     ax2.set_xlabel("Companion aux PPG rate (breaths/min)", fontsize=10.5)
-    ax2.set_ylabel("Cortical TD-fNIRS rate (breaths/min)", fontsize=10.5)
+    ax2.set_ylabel("TD-fNIRS rate (breaths/min)", fontsize=10.5)
     ax2.set_title(
-        "B   Lifespan cross-band concordance",
+        "B   Breathing rates in 25 paired recordings",
         loc="left",
         fontweight="bold",
         fontsize=12.2,
@@ -129,7 +129,7 @@ def main() -> None:
     ax2.text(
         0.04,
         0.96,
-        f"N = 48 (18–87 yr)  ·  med |Δ| = {passed['abs_rate_diff_bpm'].median():.2f} bpm",
+        f"48 adults aged 20–80 yr\nMedian absolute difference = {passed['abs_rate_diff_bpm'].median():.2f} bpm",
         transform=ax2.transAxes,
         ha="left",
         va="top",

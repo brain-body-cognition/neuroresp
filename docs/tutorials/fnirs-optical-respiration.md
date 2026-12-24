@@ -448,11 +448,7 @@ with tempfile.TemporaryDirectory(prefix="neuroresp_fnirs_") as tmp_dir:
 
 ## Practical notes and boundaries
 
-- **Sampling rate:** Head-PPG breath timing requires a native optical
-  rate of at least 5 Hz (ideally 8 to 10+ Hz) alongside passing cardiac
-  SCI. Runs below 5 Hz set `low_sampling_rate_warning: true` and fall
-  back to weaker direct optical cues if cardiac beats cannot be
-  resolved.
+- **Sampling rate:** Aim for at least 5 Hz. Below this rate the software warns you but can still use the pulse. Check `head_ppg_used` in the summary.
 - **Polarity:** Optical RSA orientates the trace approximately toward
   inhalation without using an external belt, leaving typical phase
   offsets around 35° to 44° against physical belts. Treat
