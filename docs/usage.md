@@ -285,10 +285,11 @@ Install the MEG extra with `python -m pip install "neuroresp[meg]"` (or `python 
 
 | `--source` | Output |
 | --- | --- |
-| `auto` (default) | Exports one tracker. Prefers ECG and tries cHPI if ECG is unavailable, fails QC or has ambiguous polarity. If ECG was extracted and cHPI is unavailable or fails QC, exports ECG with the cHPI diagnostic. |
-| `ecg` | Forces a single ECG-derived tracker. Accepts raw M/EEG or an NPZ with `ecg` and scalar `fs_ecg`. |
+| `auto` (default) | Exports one tracker. Prefers ECG, then cHPI/HLC, then CWL loops if earlier sources are unavailable, fail QC, or have ambiguous ECG polarity. |
+| `ecg` | Forces a single ECG-derived tracker. Accepts raw M/EEG (auto-matching an exact `ECG` channel even if typed as `EEG`/`MISC`) or an NPZ with `ecg` and scalar `fs_ecg`. |
 | `chpi` | Forces a single head-motion tracker. A usable simultaneous ECG can orient its sign. |
-| `both` | Requires both sources. Writes the cHPI tracker at the output root and the ECG tracker in `ecg/`. With plotting enabled, overlapping valid spans yield `overlay_qc.png`. |
+| `cwl` | Forces EEG–fMRI carbon-wire loop extraction (`CWL1`–`CWL8`, `CW1`–`CW8`). Accepts raw M/EEG or an NPZ with `cwl` and scalar `fs_cwl`. |
+| `both` | Requires ECG and cHPI/HLC. Writes the head-coil tracker at the output root and the ECG tracker in `ecg/`. With plotting enabled, overlapping valid spans yield `overlay_qc.png`. |
 
 For active continuous head-position indicator (cHPI) coils, use a pre-MaxFilter raw MEG recording. The preflight checks coil-status bits, carrier power above the local spectral background and sustained head-pose sampling. At least three strong carriers must be active together. The QC JSON records the checks so a configured but inactive coil set can be identified.
 
@@ -328,6 +329,26 @@ from neuroresp.meg import respiration_from_ecg, write_meg_physio_bids
 
 res = respiration_from_ecg(ecg_1khz, fs=1000.0)
 write_meg_physio_bids("derivatives/neuroresp/sub-01/meg", res, prefix="sub-01_task-rest")
+```
+
+### EEG–fMRI carbon-wire loops (`--source cwl`)
+
+In simultaneous EEG–fMRI recordings fitted with carbon-wire motion loops (e.g. `CWL1`–`CWL4`), pass `--source cwl` to recover breathing displacement and cycle phase without touching scalp EEG channels. MRI volume annotations (such as BrainVision `T  1` markers) are used automatically to crop high-amplitude unscanned edges. Pass `--ref-resp` pointing to a `neuroresp extract` `respiration.csv` to orient loop polarity approximately against simultaneous fMRI displacement.
+
+```sh
+neuroresp meg sub-01_task-rest_eeg_Bergen_CWreg.set \
+  --source cwl \
+  --ref-resp derivatives/neuroresp/sub-01/fmri/respiration.csv \
+  --out derivatives/neuroresp/sub-01/cwl
+```
+
+In Python, call `neuroresp.respiration_from_cwl()` on an open MNE `Raw` object or a 1D/2D NumPy array `(n_ch, n_samples)` with `fs`, and optionally orient polarity with `orient_cwl_to_reference()` or `orient_cwl_to_ecg()`:
+
+```python
+from neuroresp import orient_cwl_to_reference, respiration_from_cwl
+
+cwl_resp = respiration_from_cwl(raw)  # auto-detects CWL channels and T  1 scan span
+orient_cwl_to_reference(cwl_resp, fmri_wave, fmri_valid, ref_fs=4.0, ref_kind="fmri")
 ```
 
 ---

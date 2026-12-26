@@ -21,6 +21,7 @@ Choosing a respiratory method depends on which recordings you have and which phy
 | **Chest ECG morphology + RSA** | `neuroresp meg`, Moody et al. (1985) | M/EEG file or 1D ECG trace (> 80 Hz) | 4 Hz waveform (1 Hz slow variation) | Beltless MEG and EEG studies, including older adults where heart-rate variability declines | Requires clean R peaks and a dedicated chest ECG (scalp-only EEG fails); inspiratory sign is approximate and becomes uncertain when vagal RSA is flat |
 | **Peripheral or SNIRF pulse** | `neuroresp ppg` | Finger, scanner or embedded pulse trace | 4 Hz waveform | Breathing rate and phase | Requires detectable changes in pulse height or timing. Poor guide to depth. |
 | **Continuous MEG head coils** | `neuroresp meg --source chpi` | Pre-MaxFilter Elekta cHPI or CTF HLC MEG | 4 Hz | Independent mechanical breath timing in raw MEG, even without ECG | Large head movements interrupt tracking; standalone inhalation sign is uncalibrated |
+| **EEG–fMRI carbon-wire loops** | `neuroresp meg --source cwl` | Simultaneous EEG–fMRI with `CWL1`–`CWL8` channels | 4 Hz | Beltless breath timing inside MRI when in-bore ECG is gradient-corrupted | Faraday voltage sits at ~90° quadrature until integrated; standalone polarity is uncalibrated |
 | **CW and TD-moments fNIRS** | `neuroresp fnirs`, Shahbakhti et al. (2023) | Raw SNIRF intensity or photon counts | 4 Hz waveform | Estimate breath timing and remove breathing effects from haemoglobin signals | When the pulse is weak, blood-pressure waves can obscure breathing. |
 
 ---
@@ -125,7 +126,24 @@ In DOMRIBrain, the 7.70 s optical-to-gas lag combines optical physiological phas
 
 ### Why scalp EEG without ECG is not supported
 
-We tested whether scalp-only EEG could replace a chest ECG channel in `neuroresp meg` by evaluating bipolar scalp derivations, 5 to 25 Hz FastICA, and QRS-band envelope PCA across 149 held-out two-minute windows in five HARP cohorts (UCD sleep apnoea, PhysioNet Challenge sleep, BOAS sleep, 64-channel Rybář motor imagery, and CMx7 seated tasks). Although bipolar scalp derivations picked up many genuine sleep heartbeats (UCD beat F1 0.80, Challenge beat F1 0.66), false detections inflated heart-rate MAE to 21.9 to 27.5 bpm in sleep (35.5 bpm in seated tasks). Feeding those pseudo-ECG traces into `respiration_from_ecg()` yielded breathing rate MAEs of **6.95 bpm** (UCD), **6.43 bpm** (Challenge), **4.87 bpm** (BOAS), **8.99 bpm** (Rybář), and **7.23 bpm** (CMx7), with only 11% to 28% of windows within 2 bpm and PLV of 0.11 to 0.16. In all four physical-belt cohorts, a fixed 15 breaths/min guess beat every scalp strategy on the within-2-bpm endpoint, whereas simultaneous chest ECG achieved 1.28 bpm MAE (PLV 0.66) in UCD and 1.99 bpm (PLV 0.58) in Challenge. Scalp-only EEG is therefore intentionally excluded from `neuroresp meg` (see [FAQ](faq.md#can-neuroresp-meg-recover-breathing-from-scalp-eeg-without-a-chest-ecg-channel)).
+We tested whether scalp-only EEG could replace a chest ECG channel in `neuroresp meg` by evaluating bipolar scalp derivations, 5 to 25 Hz FastICA, and QRS-band envelope PCA across 149 held-out two-minute windows in five HARP cohorts (UCD sleep apnoea, PhysioNet Challenge sleep, BOAS sleep, 64-channel Rybář motor imagery, and CMx7 seated tasks). Although bipolar scalp derivations picked up many genuine sleep heartbeats (UCD beat F1 0.80, Challenge beat F1 0.66), false detections inflated heart-rate MAE to 21.9 to 27.5 bpm in sleep (35.5 bpm in seated tasks). Feeding those pseudo-ECG traces into `respiration_from_ecg()` yielded breathing rate MAEs of **6.95 bpm** (UCD), **6.43 bpm** (Challenge), **4.87 bpm** (BOAS), **8.99 bpm** (Rybář), and **7.23 bpm** (CMx7), with only 11% to 28% of windows within 2 bpm and PLV of 0.11 to 0.16. In all four physical-belt cohorts, a fixed 15 breaths/min guess beat every scalp strategy on the within-2-bpm endpoint, whereas simultaneous chest ECG achieved 1.28 bpm MAE (PLV 0.66) in UCD and 1.99 bpm (PLV 0.58) in Challenge. Non-ECG scalp mechanisms also failed to generalise: across BBBD (43 upright awake adults) and BOAS (12 supine wake/sleep adults), zero-shot recovery failed across low-frequency drift, 30–100 Hz EMG, and alpha/beta envelopes. Supine sleep `O1`/`O2` channels tracked pillow-contact motion with flipping polarity, which is circular for studying EEG–breathing coupling. Scalp-only EEG is therefore intentionally excluded from `neuroresp meg` (see [FAQ](faq.md#can-neuroresp-meg-recover-breathing-from-scalp-eeg-without-a-chest-ecg-channel)); for simultaneous EEG–fMRI caps fitted with carbon-wire motion loops, use `neuroresp meg --source cwl`.
+
+### Carbon-wire loops in simultaneous EEG–fMRI (OpenNeuro ds007216)
+
+In [OpenNeuro ds007216](https://openneuro.org/datasets/ds007216) (24 adults, 59 matched runs across 46 sessions: 53 Siemens E11, 6 XA30), four carbon-wire loops (`Bergen_CWreg`, 250 Hz) were compared against 13.5 Hz `neuroresp` MB3 fMRI displacement (`TR = 2.0 s`, where 66.0% of respiratory power lay above the 0.25 Hz volume Nyquist limit) and concurrent in-bore ECG. Integrating the bandpassed loop voltage resolved the expected ~90° Faraday quadrature into in-phase displacement across every run, far outperforming gradient-contaminated in-bore ECG (which passed cardiac QC in only 22 of 59 runs).
+
+![Carbon-wire loop integration, Faraday quadrature, and cross-sensor PLV across 59 ds007216 runs](figures/readme_cwl_ds007216.png)
+
+| Comparison (n = 59 runs) | Median PLV (IQR) | Median \|*r*₀\| | Median \|phase offset\| | Median \|Δ rate\| (bpm) | *p* < 0.05 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `CWL3_int` vs. fMRI displacement | 0.837 (0.757–0.893) | 0.649 | 26.5° | 0.00 | 59 / 59 |
+| `CWL2_int` vs. fMRI displacement | 0.801 (0.676–0.853) | 0.612 | 16.4° | 0.00 | 59 / 59 |
+| `CWL2_raw` vs. fMRI velocity | 0.857 (0.754–0.903) | 0.695 | 15.2° | 0.00 | 59 / 59 |
+| `CWL2_raw` vs. fMRI displacement (quadrature) | 0.839 (0.732–0.878) | 0.168 | 101.4° | 0.00 | 59 / 59 |
+| `ECG_RSA` vs. fMRI displacement | 0.159 (0.077–0.325) | 0.103 | 25.4° | 9.38 | 38 / 59 |
+| `ECG_EDR` vs. fMRI displacement | 0.145 (0.087–0.232) | 0.099 | 133.3° | 4.69 | 34 / 59 |
+
+Loop sign stayed 100% consistent within all 13 multi-run sessions, and `CWL` remained strong across both E11 (`CWL2_int` PLV 0.797, `CWL3_int` 0.836) and XA30 (`0.810`, `0.888`) builds. See the [full ds007216 benchmark](https://github.com/brain-body-cognition/neuroresp/tree/main/benchmarks/eegfmri_cwl_ds007216).
 
 ### fNIRS cross-cohort benchmarks and boundaries
 

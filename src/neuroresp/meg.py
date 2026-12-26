@@ -612,7 +612,7 @@ def meg_resp_qc(resp_dict: dict) -> dict:
     breaths/min and a 1.5-fold rate ratio warn. Modulation
     RMS and noise/sampling floors are in percent of median morphology or RR ms.
     """
-    if resp_dict.get("source") == "chpi":
+    if resp_dict.get("source") in {"chpi", "cwl"}:
         return resp_dict["qc"].copy()
     rate = 60 * float(resp_dict["f_resp"])
     morph = float(resp_dict["rate_morph_bpm"])
@@ -692,6 +692,16 @@ def write_meg_physio_bids(output_dir, resp_dict: dict, prefix=None) -> tuple[Pat
                        ap_mm={"Description": f"Head AP translation relative to the {frame}", "Units": "mm"},
                        observed={"Description": "Sample bracketed by active, accepted poses"},
                        motion_spike_mask={"Description": "Gross head movement including padding"})
+    elif source == "cwl":
+        columns.pop("hr_bpm")
+        columns["wave"]["Description"] = "Standardised Faraday-integrated carbon-wire loop respiratory displacement"
+        columns["phase"]["Description"] = ("Phase 0 is the integrated loop displacement peak. " +
+            ("Loop polarity is uncalibrated." if resp_dict["polarity_ambiguous"] else
+             f"Sign is oriented approximately by simultaneous {resp_dict.get('ref_kind') or 'reference'}."))
+        columns["valid"]["Description"] = "Observed scan-window data without motion spikes and with sufficient envelope"
+        columns["observed"]["Description"] = "Sample inside the active scan window"
+        columns.update(cwl_velocity={"Description": "Fused bandpass-filtered CWL induced-EMF velocity (~dPhi/dt)", "Units": "a.u."},
+                       motion_spike_mask={"Description": "Gross motion spike mask (|z| > 5)"})
     data = np.column_stack([resp_dict[key] for key in columns])
     directory = Path(output_dir)
     directory.mkdir(parents=True, exist_ok=True)
@@ -708,6 +718,20 @@ def write_meg_physio_bids(output_dir, resp_dict: dict, prefix=None) -> tuple[Pat
                         ecg_agreement_r=resp_dict["ecg_agreement_r"], ecg_polarity_sign=resp_dict["ecg_polarity_sign"])
         metadata["PolarityConvention"] = resp_dict["qc"]["polarity"]
         metadata["polarity_ambiguous"] = resp_dict["polarity_ambiguous"]
+    elif source == "cwl":
+        metadata.update(
+            Integration="Faraday cumulative integration of bandpassed CWL velocity (~dPhi/dt) to displacement",
+            SelectedChannels=resp_dict["qc"]["selected_channels"],
+            ChannelSigns=resp_dict["qc"]["channel_signs"],
+            ScanWindowS=resp_dict["qc"]["scan_window_s"],
+            polarity_known=resp_dict["polarity_known"],
+            polarity_ambiguous=resp_dict["polarity_ambiguous"],
+            PolarityConvention=resp_dict["qc"]["polarity"],
+            ref_kind=resp_dict.get("ref_kind"),
+            ref_agreement_r=resp_dict.get("ref_agreement_r"),
+            ref_plv=resp_dict.get("ref_plv"),
+            ref_polarity_sign=resp_dict.get("ref_polarity_sign"),
+        )
     elif resp_dict.get("polarity_ambiguous", False):
         metadata["polarity_ambiguous"] = True
         metadata["polarity_confidence"] = float(resp_dict["polarity_confidence"])
@@ -719,11 +743,16 @@ def write_meg_physio_bids(output_dir, resp_dict: dict, prefix=None) -> tuple[Pat
     return tsv, sidecar
 
 
-def _select_source(source, read_ecg, read_chpi):
+def _select_source(source, read_ecg, read_chpi, read_cwl=None):
     from .chpi import orient_to_ecg
+    from .cwl import orient_cwl_to_ecg
 
-    if source not in {"ecg", "auto", "both", "chpi"}:
+    if source not in {"ecg", "auto", "both", "chpi", "cwl"}:
         raise ValueError(f"Unknown MEG source {source!r}.")
+    if source == "cwl":
+        if read_cwl is None:
+            raise ValueError("CWL source is not available for this input.")
+        return read_cwl()
     ecg = None
     reasons = {}
     try:
@@ -742,9 +771,24 @@ def _select_source(source, read_ecg, read_chpi):
     except ValueError as exc:
         if source != "auto":
             raise
+        reasons["chpi"] = str(exc)
+        if read_cwl is not None:
+            try:
+                cwl_resp = read_cwl()
+            except ValueError as cwl_exc:
+                reasons["cwl"] = str(cwl_exc)
+            else:
+                if ecg is not None:
+                    orient_cwl_to_ecg(cwl_resp, ecg)
+                if cwl_resp["qc"]["status"] != "fail" or ecg is None:
+                    if ecg is not None:
+                        reasons["ecg"] = "failed ECG QC or ambiguous polarity"
+                    cwl_resp["source_diagnostics"] = reasons
+                    return cwl_resp
+                reasons["cwl"] = "failed CWL QC"
         if ecg is None:
             raise ValueError(f"No usable MEG respiratory source: cHPI: {exc}; ECG: {reasons['ecg']}") from exc
-        ecg["source_diagnostics"] = {"chpi": str(exc)}
+        ecg["source_diagnostics"] = {k: v for k, v in reasons.items() if k != "ecg"}
         return ecg
     if ecg is not None:
         orient_to_ecg(motion, ecg)
@@ -782,11 +826,49 @@ def _pose_archive(path, method, skip, duration=None):
     return respiration_from_chpi(motion, pt, duration_s=duration, method=method)
 
 
+def _cwl_archive(path, cwl_ch=None):
+    from .cwl import respiration_from_cwl
+
+    with np.load(path, allow_pickle=False) as data:
+        if not {"cwl", "fs_cwl"}.issubset(data.files):
+            raise ValueError("CWL NPZ requires cwl and fs_cwl")
+        ch_names = [str(c) for c in data["ch_names"]] if "ch_names" in data else None
+        scan_win = tuple(float(v) for v in data["scan_window_s"]) if "scan_window_s" in data else None
+        return respiration_from_cwl(data["cwl"], float(data["fs_cwl"].item()),
+                                    ch_names=ch_names, cwl_ch=cwl_ch, scan_window_s=scan_win)
+
+
+def _load_ref_resp_csv(path: Path):
+    import pandas as pd
+
+    df = pd.read_csv(path, na_values=["n/a", "NA", ""])
+    if "time_s" not in df.columns:
+        raise ValueError(f"Reference respiration CSV {path} must contain a time_s column.")
+    for col in ("respiration_z", "respiration", "wave", "pe_mm"):
+        if col in df.columns:
+            wave = df[col].to_numpy(dtype=float)
+            break
+    else:
+        raise ValueError(f"Reference respiration CSV {path} lacks a waveform column (respiration_z/respiration/wave/pe_mm).")
+    time_s = df["time_s"].to_numpy(dtype=float)
+    valid = np.isfinite(wave) & np.isfinite(time_s)
+    for mask_col in ("valid", "observed_mask"):
+        if mask_col in df.columns:
+            valid &= df[mask_col].astype(bool).to_numpy()
+    dt = np.diff(time_s[np.isfinite(time_s)])
+    ref_fs = float(1.0 / np.median(dt[dt > 0])) if np.any(dt > 0) else 4.0
+    return time_s, wave, valid, ref_fs
+
+
 def extract_from_raw(raw_path, ecg_ch=None, *, source="ecg", chpi_method="pitch_ap",
-                     skip_start_s=0., chpi_pos=None) -> dict:
-    """Read ECG or head coils (Elekta cHPI or CTF HLC) from a raw recording; auto prefers a usable, signed ECG."""
+                     skip_start_s=0., chpi_pos=None, cwl_ch=None) -> dict:
+    """Read ECG, head coils (Elekta cHPI / CTF HLC), or EEG-fMRI CWL loops from a raw recording.
+
+    In auto mode, prefers a usable signed ECG, then cHPI/HLC, then carbon-wire loops.
+    """
     from .chpi import _from_raw, _mne
     from .ctf import is_ctf, respiration_from_hlc
+    from .cwl import respiration_from_cwl
 
     mne = _mne()
     fif = str(raw_path).lower().endswith((".fif", ".fif.gz"))
@@ -799,9 +881,16 @@ def extract_from_raw(raw_path, ecg_ch=None, *, source="ecg", chpi_method="pitch_
             name = ecg_ch
             if name is None:
                 picks = mne.pick_types(raw.info, meg=False, ecg=True)
-                if len(picks) != 1:
+                if len(picks) == 1:
+                    name = raw.ch_names[picks[0]]
+                elif len(picks) == 0:
+                    exact = [ch for ch in raw.ch_names if ch.strip().lower() == "ecg"]
+                    if len(exact) == 1:
+                        name = exact[0]
+                    else:
+                        raise ValueError("Found 0 usable ECG channels. Select one by name with --ecg-ch.")
+                else:
                     raise ValueError(f"Found {len(picks)} usable ECG channels. Select one by name with --ecg-ch.")
-                name = raw.ch_names[picks[0]]
             return respiration_from_ecg(raw.get_data(picks=[name])[0], raw.info["sfreq"])
 
         def read_chpi():
@@ -811,20 +900,25 @@ def extract_from_raw(raw_path, ecg_ch=None, *, source="ecg", chpi_method="pitch_
                 return respiration_from_hlc(raw, skip_start_s=skip_start_s, method=chpi_method)
             return _from_raw(raw, skip_start_s, chpi_method)
 
-        return _select_source(source, read_ecg, read_chpi)
+        def read_cwl():
+            return respiration_from_cwl(raw, cwl_ch=cwl_ch)
+
+        return _select_source(source, read_ecg, read_chpi, read_cwl)
 
 
 def cli_run(argv=None) -> int:
-    """Export respiratory physiology from MEG head coils or ECG."""
+    """Export respiratory physiology from MEG head coils, EEG-fMRI CWL loops, or ECG."""
     parser = argparse.ArgumentParser(prog="neuroresp meg", description=__doc__.splitlines()[0])
     parser.add_argument("input", type=Path, nargs="?",
-                        help="Raw recording (Elekta .fif, CTF .ds, ...) or an ECG/pose NPZ archive")
+                        help="Raw recording (Elekta .fif, CTF .ds, EEGLAB .set, ...) or an ECG/pose/CWL NPZ archive")
     parser.add_argument("--out", required=True, type=Path, help="Output directory")
-    parser.add_argument("--source", choices=("ecg", "chpi", "auto", "both"), default="auto")
+    parser.add_argument("--source", choices=("ecg", "chpi", "cwl", "auto", "both"), default="auto")
     parser.add_argument("--chpi-method", choices=("pitch_ap", "z_trans", "pc1"), default="pitch_ap")
     parser.add_argument("--skip-start", type=float, default=0., help="Ignore initial seconds of poses; retain recording clock")
     parser.add_argument("--chpi-pos", type=Path,
                         help="NPZ with recording-relative pos, motion_6 + t_pos, or CTF hlc + fs_hlc")
+    parser.add_argument("--cwl-ch", nargs="+", help="Explicit carbon-wire loop channel name(s)")
+    parser.add_argument("--ref-resp", type=Path, help="Reference respiration.csv (e.g. neuroresp extract) to orient CWL polarity")
     parser.add_argument("--prefix", help="Filename prefix, e.g. sub-01_task-rest")
     parser.add_argument("--ecg-ch", help="ECG channel name in a raw recording")
     parser.add_argument("--no-plot", action="store_true", help="Skip QC figures")
@@ -837,7 +931,7 @@ def cli_run(argv=None) -> int:
     if args.source in ("both", "auto"):
         planned_meg.extend(args.out / "ecg" / n for n in ("respiration.csv", "breaths.tsv", "summary.json", "qc.png"))
     try:
-        check_output_collisions((args.input, args.chpi_pos), planned_meg)
+        check_output_collisions((args.input, args.chpi_pos, args.ref_resp), planned_meg)
     except ValueError as exc:
         parser.error(str(exc))
     try:
@@ -847,11 +941,20 @@ def cli_run(argv=None) -> int:
                     if not {"ecg", "fs_ecg"}.issubset(data.files):
                         raise ValueError("ECG NPZ requires ecg and fs_ecg")
                     return respiration_from_ecg(data["ecg"], float(data["fs_ecg"].item()))
-            resp = _select_source(args.source, read_ecg, lambda: _pose_archive(
-                args.chpi_pos or path, args.chpi_method, args.skip_start))
+            resp = _select_source(
+                args.source,
+                read_ecg,
+                lambda: _pose_archive(args.chpi_pos or path, args.chpi_method, args.skip_start),
+                lambda: _cwl_archive(path, cwl_ch=args.cwl_ch),
+            )
         else:
             resp = extract_from_raw(path, ecg_ch=args.ecg_ch, source=args.source, chpi_method=args.chpi_method,
-                                    skip_start_s=args.skip_start, chpi_pos=args.chpi_pos)
+                                    skip_start_s=args.skip_start, chpi_pos=args.chpi_pos, cwl_ch=args.cwl_ch)
+        if args.ref_resp is not None and resp.get("source") == "cwl":
+            from .cwl import orient_cwl_to_reference
+
+            ref_t, ref_wave, ref_valid, ref_fs = _load_ref_resp_csv(args.ref_resp)
+            orient_cwl_to_reference(resp, ref_wave, ref_valid, ref_fs=ref_fs, ref_kind="fmri", ref_time_s=ref_t)
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))
 
@@ -890,7 +993,7 @@ def _write_meg_outputs(out, resp, prefix, no_plot, *, paired=False):
     fs = resp.get("sampling_rate_hz", FS_FEAT)
     time = np.arange(len(wave)) / fs
     polarity = "ambiguous" if resp["polarity_ambiguous"] else "approximate"
-    if source == "chpi" and resp["polarity_ambiguous"]:
+    if source in {"chpi", "cwl"} and resp["polarity_ambiguous"]:
         polarity = "false"
     observed = np.asarray(resp["observed"], dtype=bool)
     events = detect_turning_points(wave, time, fs, observed=resp["valid"])
@@ -902,6 +1005,9 @@ def _write_meg_outputs(out, resp, prefix, no_plot, *, paired=False):
     })
     if source == "chpi":
         for col in ("pitch_deg", "ap_mm", "motion_spike_mask"):
+            table[col] = resp[col]
+    elif source == "cwl":
+        for col in ("cwl_velocity", "motion_spike_mask"):
             table[col] = resp[col]
     for name, ix in zip(("peak", "trough"), events):
         table[name] = False
@@ -919,13 +1025,21 @@ def _write_meg_outputs(out, resp, prefix, no_plot, *, paired=False):
         qc["source_diagnostics"] = resp["source_diagnostics"]
     # ECG QC can contain missing numeric diagnostics on short or incomplete recordings.
     qc_json = {k: None if isinstance(v, float) and not np.isfinite(v) else v for k, v in qc.items()}
-    name = f"{prefix or source}_chpi_qc.json" if source == "chpi" else f"{prefix or source}_qc.json"
+    if source == "chpi":
+        name = f"{prefix or source}_chpi_qc.json"
+    elif source == "cwl":
+        name = f"{prefix or source}_cwl_qc.json"
+    else:
+        name = f"{prefix or source}_qc.json"
     qc_path = out / name
     qc_path.write_text(json.dumps(qc_json, indent=2, allow_nan=False) + "\n")
     if not no_plot:
         if source == "chpi":
             from .report import save_chpi_qc_figure
             save_chpi_qc_figure(resp, qc, summary, out / ("chpi_qc.png" if paired else "qc.png"))
+        elif source == "cwl":
+            from .report import save_cwl_qc_figure
+            save_cwl_qc_figure(resp, qc, summary, out / "qc.png")
         else:
             from .report import save_meg_qc_figure
             save_meg_qc_figure(resp, qc, summary, out / "qc.png")

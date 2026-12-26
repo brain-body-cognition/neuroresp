@@ -88,6 +88,12 @@ Pitch and front-to-back (AP) translation are each scaled by their standard devia
 
 Phase zero marks a motion peak rather than guaranteed end-inspiration. When a simultaneous ECG passes QC with resolved morphology-versus-RSA polarity, the extractor pools waveform correlations across at least 15 seconds of overlapping valid samples within ±0.5 s of zero lag. It assigns an approximate inspiratory sign only when both the strongest correlation magnitude and its margin over the opposite sign reach at least 0.20, choosing the sign without shifting the motion trace in time. Otherwise the output retains an uncalibrated sign.
 
+## Carbon-wire loops in simultaneous EEG–fMRI
+
+Carbon-wire loops (`CWL`) mounted on an EEG cap move through the static B0 field with breathing-related head and chest motion. By Faraday's law, each loop records an induced electromotive force proportional to the rate of change of magnetic flux (`dΦ/dt`, velocity), shifted roughly 90° ahead of physical displacement. `neuroresp.cwl` crops to the active MRI scan span using volume TR annotations (such as `T  1`) when present, resamples to 4 Hz, bandpasses each loop to isolate velocity (`0.08–0.55 Hz`), and integrates it back into displacement so the waveform aligns in phase with breathing motion.
+
+Because loop winding and placement vary across channels, individual loops frequently have opposite signs inside the same run. The extractor picks the highest-SNR loop as primary and fuses any correlated loops (`|r| ≥ 0.45`) after sign alignment and robust SD scaling, preventing cancellation without touching scalp EEG channels. Standalone loop polarity remains `uncalibrated` until oriented against a simultaneous reference (such as fMRI via `--ref-resp` or clean ECG via `orient_cwl_to_ecg()`).
+
 ---
 
 ## Direct airway flow and chest-wall belt segmentation

@@ -547,6 +547,68 @@ def save_chpi_qc_figure(chpi_dict, qc_dict, summary, output_path):
     return _save(fig, output_path)
 
 
+def save_cwl_qc_figure(cwl_dict, qc_dict, summary, output_path):
+    """Show Faraday-integrated CWL respiratory spectrum, waveform, velocity and QC."""
+    from .breaths import detect_turning_points
+
+    fig, (spectrum, trace, vel_ax, card) = _page(
+        "Carbon-wire loop respiration", ("Whitened displacement spectrum", "Breath timing",
+                                         "Induced EMF velocity", "Recording quality"))
+    t = np.asarray(cwl_dict["time_s"], dtype=float)
+    fs = float(cwl_dict["sampling_rate_hz"])
+    wave = np.asarray(cwl_dict["wave"], dtype=float)
+    vel = np.asarray(cwl_dict["cwl_velocity"], dtype=float)
+    valid = np.asarray(cwl_dict["valid"], dtype=bool)
+    observed = np.asarray(cwl_dict["observed"], dtype=bool)
+    spikes = np.asarray(cwl_dict["motion_spike_mask"], dtype=bool)
+
+    freqs = np.asarray(cwl_dict.get("spec_freqs", []), dtype=float)
+    power = np.asarray(cwl_dict.get("spec_power", []), dtype=float)
+    if freqs.size and power.size and np.max(power) > 0:
+        spectrum.plot(freqs, power / np.max(power), color=teal, lw=1.5, label="Fused ∫CWL dt")
+    rate = qc_dict.get("dominant_rate_bpm")
+    if rate is not None and np.isfinite(rate):
+        spectrum.axvline(rate / 60.0, color=slate, ls="--", lw=1.0, label="Dominant rate")
+    spectrum.set(xlabel="Frequency (Hz)", ylabel="Whitened power / peak", xlim=(0.06, 0.56))
+    _add_bpm_axis(spectrum)
+    if spectrum.lines:
+        spectrum.legend(frameon=False, fontsize=8)
+
+    trace.plot(t, wave, color=teal, lw=1.2, label="∫CWL dt (z)")
+    peaks, _ = detect_turning_points(wave, t, fs, observed=valid)
+    if len(peaks):
+        trace.scatter(t[peaks], wave[peaks], color=slate, s=10, label="Peaks", zorder=3)
+    vel_ax.plot(t, vel, color=orange, lw=1.0, label="CWL velocity (~dΦ/dt)")
+    for ax in (trace, vel_ax):
+        _shade(ax, t, fs, ~observed, "Outside scan")
+        _shade(ax, t, fs, spikes & observed, "Spike", clipped=True)
+    z0, z1, zoomed = _zoom_window(t, observed, priority_mask=spikes & observed)
+    _apply_zoom(trace, vel_ax, t, (wave,), z0, z1, zoomed)
+    trace.set(xlabel="Recording time (s)", ylabel="Displacement (z)")
+    trace.legend(loc="upper left", frameon=False, fontsize=8, ncol=3)
+    vel_ax.set(xlim=(t[0], t[-1]), xlabel="Recording time (s)", ylabel="Velocity (z)")
+    vel_ax.legend(loc="upper left", frameon=False, fontsize=8, ncol=2)
+
+    raw_pol = cwl_dict.get("polarity_known", qc_dict.get("polarity", "false"))
+    pol_disp = {
+        "false": "Uncalibrated",
+        "approximate": f"{cwl_dict.get('ref_kind') or 'ref'}-oriented (approx.)",
+        "ambiguous": "Ambiguous",
+        "true": "Known",
+    }.get(str(raw_pol).lower(), str(raw_pol))
+    _card(card, [
+        ("Dominant rate (breaths/min)", rate, ".1f"),
+        ("Spectral SNR (dB)", qc_dict.get("snr_db"), ".1f"),
+        ("Selected loops", ", ".join(qc_dict.get("selected_channels", [])), ""),
+        ("Valid coverage (scan)", qc_dict.get("coverage_frac"), ".1%"),
+        ("Motion spike fraction", qc_dict.get("spike_frac"), ".1%"),
+        ("Polarity", pol_disp, ""),
+        ("Reference |r|", qc_dict.get("ref_agreement_r"), ".2f"),
+        ("Complete cycles", summary.get("n_breaths"), ""),
+    ], qc_dict.get("status"), flags=qc_dict.get("flags"))
+    return _save(fig, output_path)
+
+
 def save_meg_qc_figure(resp_dict, qc_dict, summary, output_path):
     """Show ECG-derived breathing and RR spectra on the same 4-Hz feature clock."""
     from .breaths import detect_turning_points
