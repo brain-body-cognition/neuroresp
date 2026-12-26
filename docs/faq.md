@@ -34,7 +34,7 @@ Heart-rate respiratory sinus arrhythmia (`RSA`) drops by roughly half to two-thi
 
 ## Can `neuroresp meg` recover breathing from scalp EEG without a chest ECG channel?
 
-No. `neuroresp meg` requires a dedicated ECG channel, active MEG head-position coils (Elekta `cHPI` or CTF `HLC`), or EEG–fMRI carbon-wire motion loops (`--source cwl`), not scalp EEG channels alone. Across our benchmarks, both scalp-extracted pseudo-ECG and non-cardiac scalp signals (low-frequency drift, head/neck EMG, and alpha/beta envelopes) failed to beat a fixed breathing-rate guess during wakefulness—and reconstructing breathing from scalp EEG is circular when studying EEG–breathing coupling. See [Why scalp EEG without ECG is not supported](comparisons.md#why-scalp-eeg-without-ecg-is-not-supported) for the benchmark results.
+No. Scalp EEG alone is too noisy to recover reliable breathing during wakefulness, and deriving respiration from scalp channels makes EEG–breathing coupling analyses circular. Use a dedicated ECG channel, active MEG head coils (`cHPI` or `HLC`), or—for simultaneous EEG–fMRI caps—carbon-wire motion loops (`--source cwl`). See [Why scalp EEG without ECG is not supported](comparisons.md#why-scalp-eeg-without-ecg-is-not-supported).
 
 ## When should I use `neuroresp ppg`, and why does PPG not measure breath depth?
 

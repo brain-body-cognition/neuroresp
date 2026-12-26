@@ -126,30 +126,27 @@ In DOMRIBrain, the 7.70 s optical-to-gas lag combines optical physiological phas
 
 ### Why scalp EEG without ECG is not supported
 
-Scalp-only EEG is intentionally excluded from `neuroresp meg` because neither cardiac leakage nor non-cardiac scalp signals generalise reliably to breathing.
+Scalp EEG alone is not a reliable breathing sensor, and using it to study brain–breathing coupling is circular.
 
-- **Pseudo-ECG from scalp channels:** Across 149 held-out two-minute windows from five sleep and task cohorts (UCD sleep apnoea, PhysioNet Challenge sleep, Bitbrain Open Access Sleep, Rybář motor imagery, and seated cognitive tasks), bipolar derivations, FastICA, and QRS-band PCA produced 4.9 to 9.0 breaths/min rate errors (PLV 0.11–0.16), losing to a fixed 15 breaths/min guess on every physical-belt cohort. Simultaneous chest ECG on the same sleep recordings reached 1.3–2.0 bpm MAE (PLV 0.58–0.66).
-- **Non-ECG scalp mechanisms:** Testing low-frequency drift (0.1–0.5 Hz), 30–100 Hz head/neck EMG envelopes, alpha/beta envelopes, and multichannel Ridge decoding across an upright video-viewing cohort (43 adults) and an overnight sleep cohort (12 adults) showed complete zero-shot failure during wakefulness. In motionless supine sleep, occipital channels (`O1`/`O2`) tracked coarse breathing rate via mechanical pillow contact—with polarity flipping within the same sleeper across posture shifts—which is unusable for phase and circular when studying EEG–breathing coupling.
+Extracting heartbeats from scalp channels fails to preserve clean beat-to-beat timing: across five sleep and task datasets, scalp pseudo-ECG produced 5 to 9 breaths/min rate errors (PLV 0.11–0.16), worse than guessing a fixed 15 breaths/min, whereas chest ECG on the same sleep recordings reached 1.3–2.0 breaths/min (PLV 0.58–0.66). Non-cardiac scalp signals—low-frequency drift, neck EMG envelopes, and alpha/beta power—similarly failed to generalise across unseen awake participants in both upright and supine recordings. During motionless supine sleep, occipital electrodes can pick up coarse breathing rate from pillow contact, but the sign flips as the sleeper turns and any coupling back to cortical EEG is confounded.
 
-For simultaneous EEG–fMRI caps fitted with carbon-wire motion loops, use `neuroresp meg --source cwl` instead.
+If you have simultaneous EEG–fMRI with a carbon-wire cap, use `neuroresp meg --source cwl` instead.
 
 ### Carbon-wire loops in simultaneous EEG–fMRI (OpenNeuro ds007216)
 
-In [OpenNeuro ds007216](https://openneuro.org/datasets/ds007216) (24 adults, 59 matched runs across 46 sessions on two Siemens Prisma software builds, E11 and XA30), four carbon-wire loops from gradient- and CWL-cleaned 250 Hz EEG recordings were compared against 13.5 Hz `neuroresp` multiband fMRI displacement (`TR = 2.0 s`, where 66.0% of respiratory power lay above the 0.25 Hz volume Nyquist limit) and concurrent in-bore ECG. No physical breathing belt was recorded in `ds007216`, so this comparison measures agreement between two independent B₀-coupled mechanical sensors (corroborated by in-bore ECG where clean) rather than ground-truth airflow accuracy; standalone loop polarity still requires an external reference.
-
-Integrating the bandpassed loop voltage resolved the expected ~90° Faraday quadrature into in-phase displacement across every run, whereas gradient-contaminated in-bore ECG passed cardiac QC in only 22 of 59 runs.
+In [OpenNeuro ds007216](https://openneuro.org/datasets/ds007216) (24 adults, 59 runs), four cap-mounted carbon-wire loops tracked breathing closely against 13.5 Hz multiband fMRI displacement (`TR = 2.0 s`, where two-thirds of breathing power sits above the 0.25 Hz volume Nyquist limit). Integrating the raw loop voltage removed the expected 90° Faraday phase offset and brought the loops into phase with fMRI displacement on every run, whereas scanner artefacts left in-bore ECG usable in barely a third of runs. Because no physical belt was recorded, this comparison establishes agreement between two independent magnetic-field motion signals rather than ground-truth airflow, and standalone loop polarity still needs an fMRI or clean ECG reference.
 
 ![Carbon-wire loop integration, Faraday quadrature, and cross-sensor PLV across 59 ds007216 runs](figures/readme_cwl_ds007216.png)
 
-| Comparison (n = 59 runs) | Median PLV (IQR) | Median \|*r*₀\| | Median \|phase offset\| | Median \|Δ rate\| (bpm) | *p* < 0.05 |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `CWL3` integrated vs. fMRI displacement | 0.837 (0.757–0.893) | 0.649 | 26.5° | 0.00 | 59 / 59 |
-| `CWL2` integrated vs. fMRI displacement | 0.801 (0.676–0.853) | 0.612 | 16.4° | 0.00 | 59 / 59 |
-| `CWL2` raw vs. fMRI displacement (quadrature) | 0.839 (0.732–0.878) | 0.168 | 101.4° | 0.00 | 59 / 59 |
-| In-bore `ECG_RSA` vs. fMRI displacement | 0.159 (0.077–0.325) | 0.103 | 25.4° | 9.38 | 38 / 59 |
-| In-bore `ECG_EDR` vs. fMRI displacement | 0.145 (0.087–0.232) | 0.099 | 133.3° | 4.69 | 34 / 59 |
+| Comparison (59 runs) | Phase PLV | Zero-lag \|*r*\| | Phase offset | Rate difference (bpm) |
+| :--- | ---: | ---: | ---: | ---: |
+| Integrated `CWL3` vs. fMRI | 0.84 | 0.65 | 26° | 0.00 |
+| Integrated `CWL2` vs. fMRI | 0.80 | 0.61 | 16° | 0.00 |
+| Raw `CWL2` vs. fMRI (before integration) | 0.84 | 0.17 | 101° | 0.00 |
+| In-bore ECG (RSA) vs. fMRI | 0.16 | 0.10 | 25° | 9.38 |
+| In-bore ECG (EDR) vs. fMRI | 0.15 | 0.10 | 133° | 4.69 |
 
-Loop sign stayed consistent within all 13 multi-run sessions, and integrated `CWL` stayed strong across both scanner builds (E11 median PLV 0.80–0.84; XA30 0.81–0.89). See the [full ds007216 benchmark](https://github.com/brain-body-cognition/neuroresp/tree/main/benchmarks/eegfmri_cwl_ds007216).
+Values are run medians. See the [ds007216 benchmark](https://github.com/brain-body-cognition/neuroresp/tree/main/benchmarks/eegfmri_cwl_ds007216) for full distributions, within-session sign stability, and scanner-build breakdowns.
 
 ### fNIRS cross-cohort benchmarks and boundaries
 

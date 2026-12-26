@@ -90,9 +90,9 @@ Phase zero marks a motion peak rather than guaranteed end-inspiration. When a si
 
 ## Carbon-wire loops in simultaneous EEG–fMRI
 
-Carbon-wire loops (`CWL`) mounted on an EEG cap move through the static B0 field with breathing-related head and chest motion. By Faraday's law, each loop records an induced electromotive force proportional to the rate of change of magnetic flux (`dΦ/dt`, velocity), shifted roughly 90° ahead of physical displacement. `neuroresp.cwl` crops to the active MRI scan span using volume TR annotations (such as `T  1`) when present, resamples to 4 Hz, bandpasses each loop to isolate velocity (`0.08–0.55 Hz`), and integrates it back into displacement so the waveform aligns in phase with breathing motion.
+Carbon-wire loops mounted on an EEG cap move through the static magnetic field as the chest and head move with each breath. By Faraday's law, each loop records an induced voltage proportional to velocity rather than position, placing it roughly a quarter cycle (90°) ahead of breathing displacement. `neuroresp` trims unscanned run edges using MRI volume triggers when present, bandpasses the breathing band, and integrates each loop back into displacement so its phase lines up with physical motion.
 
-Because loop winding and placement vary across channels, individual loops frequently have opposite signs inside the same run. The extractor picks the highest-SNR loop as primary and fuses any correlated loops (`|r| ≥ 0.45`) after sign alignment and robust SD scaling, preventing cancellation without touching scalp EEG channels. Standalone loop polarity remains `uncalibrated` until oriented against a simultaneous reference (such as fMRI via `--ref-resp` or clean ECG via `orient_cwl_to_ecg()`).
+Because loop winding and placement vary across the cap, two loops often carry the same breathing rhythm with opposite signs. The extractor selects the cleanest loop, aligns the sign of correlated companion loops so they reinforce rather than cancel, and ignores scalp EEG channels throughout. As with MEG head coils, standalone loop polarity is arbitrary until oriented against a simultaneous fMRI or clean ECG reference.
 
 ---
 

@@ -333,7 +333,7 @@ write_meg_physio_bids("derivatives/neuroresp/sub-01/meg", res, prefix="sub-01_ta
 
 ### EEG–fMRI carbon-wire loops (`--source cwl`)
 
-In simultaneous EEG–fMRI recordings fitted with carbon-wire motion loops (e.g. `CWL1`–`CWL4`), pass `--source cwl` to recover breathing displacement and cycle phase without touching scalp EEG channels. MRI volume annotations (such as BrainVision `T  1` markers) are used automatically to crop high-amplitude unscanned edges. Pass `--ref-resp` pointing to a `neuroresp extract` `respiration.csv` to orient loop polarity approximately against simultaneous fMRI displacement (its `time_s = 0` volume clock is automatically aligned to the first MRI trigger on the EEG clock when triggers are present).
+In simultaneous EEG–fMRI recordings with carbon-wire motion loops (such as `CWL1`–`CWL4`), pass `--source cwl` to recover breathing displacement and phase without touching scalp EEG channels. MRI volume triggers (for example `T  1`) are used automatically to trim unscanned edges and align a paired `neuroresp extract` reference (`--ref-resp`) when orienting loop polarity.
 
 ```sh
 neuroresp meg sub-01_task-rest_eeg.set \
