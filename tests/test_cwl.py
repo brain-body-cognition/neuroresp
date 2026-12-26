@@ -154,7 +154,7 @@ def test_extract_from_raw_and_cli_end_to_end(monkeypatch, tmp_path):
     from neuroresp.cli import main
 
     fs, dur, hz = 250.0, 160.0, 0.25
-    t, x, _v, loops = _synthetic_cwl_raw(fs=fs, duration=dur, rate_hz=hz, scan_window=(10.0, 150.0))
+    t, _x, _v, loops = _synthetic_cwl_raw(fs=fs, duration=dur, rate_hz=hz, scan_window=(10.0, 150.0))
     info = mne.create_info(["C3", "CWL1", "CWL2", "CWL3"], fs, ["eeg", "eeg", "eeg", "eeg"])
     raw = mne.io.RawArray(np.vstack([np.zeros(t.size), loops]), info, verbose=False)
     tr_times = np.arange(10.0, 150.1, 2.0)
@@ -165,16 +165,26 @@ def test_extract_from_raw_and_cli_end_to_end(monkeypatch, tmp_path):
     assert extracted["source"] == "cwl"
     assert extracted["qc"]["dominant_rate_bpm"] == pytest.approx(15.0, abs=0.2)
 
-    # auto mode falls back to CWL when no ECG or cHPI is present.
+    # auto mode falls back to CWL cleanly without reporting missing MEG cHPI on an EEG file.
     auto = meg.extract_from_raw("sub-01_eeg.set", source="auto")
-    assert auto["source"] == "cwl" and "ecg" in auto["source_diagnostics"]
+    assert auto["source"] == "cwl" and "ecg" in auto["source_diagnostics"] and "chpi" not in auto["source_diagnostics"]
 
-    # CLI with --source cwl and --ref-resp orientation.
+    # CLI with --source cwl and --ref-resp orientation on an fMRI volume-0 clock (shifted by first T1 = 10 s).
+    # Use a non-stationary frequency-modulated breath wave so clock alignment is genuinely tested.
+    t_fm = t
+    phi_fm = 2.0 * np.pi * (0.20 * t_fm + 0.0005 * t_fm**2)
+    x_fm = np.sin(phi_fm)
+    v_fm = np.gradient(x_fm, 1.0 / fs)
+    loops_fm = np.vstack([v_fm, -v_fm, np.random.default_rng(7).normal(0, 0.01, t_fm.size)])
+    raw_fm = mne.io.RawArray(np.vstack([np.zeros(t_fm.size), loops_fm]), info, verbose=False)
+    raw_fm.set_annotations(mne.Annotations(onset=tr_times, duration=np.zeros_like(tr_times), description=["T  1"] * tr_times.size))
+    monkeypatch.setattr(mne.io, "read_raw", lambda *a, **k: raw_fm)
+
     ref_csv = tmp_path / "fmri_resp.csv"
-    t_ref = np.arange(0.0, dur, 0.25)
+    t_scan = np.arange(0.0, 140.0, 0.25)  # starts at 0 = first MRI trigger (10.0 s on EEG clock)
     pd.DataFrame({
-        "time_s": t_ref,
-        "respiration_z": -np.interp(t_ref, t, x),
+        "time_s": t_scan,
+        "respiration_z": -np.interp(10.0 + t_scan, t_fm, x_fm),
         "valid": True,
     }).to_csv(ref_csv, index=False)
 
@@ -193,14 +203,15 @@ def test_extract_from_raw_and_cli_end_to_end(monkeypatch, tmp_path):
         tsv = pd.read_csv(fh, sep="\t", header=None, names=sidecar["Columns"])
     assert "cwl_velocity" in tsv.columns and len(tsv) == len(pd.read_csv(out / "respiration.csv"))
     qc = json.loads((out / "sub-01_cwl_qc.json").read_text())
-    assert qc["status"] == "pass" and qc["ref_agreement_r"] > 0.95
+    assert qc["status"] == "pass" and qc["ref_agreement_r"] > 0.95 and qc["ref_offset_s"] == pytest.approx(10.0)
 
-    # NPZ archive support.
+    # NPZ archive support without --prefix writes cwl_qc.json (not cwl_cwl_qc.json).
     npz_path = tmp_path / "cwl_only.npz"
     np.savez(npz_path, cwl=loops, fs_cwl=fs, ch_names=np.array(["CWL1", "CWL2", "CWL3"]))
     out_npz = tmp_path / "out_npz"
     assert main(["meg", str(npz_path), "--source", "cwl", "--out", str(out_npz), "--no-plot"]) == 0
     assert json.loads((out_npz / "summary.json").read_text())["source"] == "cwl"
+    assert (out_npz / "cwl_qc.json").is_file() and not (out_npz / "cwl_cwl_qc.json").exists()
 
 
 def test_exact_ecg_name_fallback_when_typed_eeg(monkeypatch):

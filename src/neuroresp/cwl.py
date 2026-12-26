@@ -32,8 +32,8 @@ def find_cwl_channels(ch_names: Sequence[str]) -> list[str]:
     return [name for name in ch_names if _CWL_PATTERN.match(str(name).strip())]
 
 
-def detect_scan_window(raw, *, marker_pattern: str = "T  1", trim_edge_s: float = 4.0) -> tuple[float, float] | None:
-    """Return (first_TR + trim_edge_s, last_TR - trim_edge_s) when >=40 s remain, else None."""
+def _detect_scan_bounds(raw, *, marker_pattern: str = "T  1", trim_edge_s: float = 4.0) -> tuple[float, float, float] | None:
+    """Return (first_TR_s, window_start_s, window_end_s) when >=40 s remain, else None."""
     annotations = getattr(raw, "annotations", None)
     if annotations is None or len(annotations) == 0:
         return None
@@ -62,8 +62,15 @@ def detect_scan_window(raw, *, marker_pattern: str = "T  1", trim_edge_s: float 
     matched = matched[(matched >= 0.0) & (matched <= duration_s)]
     if matched.size < 2:
         return None
-    start_s, end_s = float(matched[0] + trim_edge_s), float(matched[-1] - trim_edge_s)
-    return (max(0.0, start_s), min(duration_s, end_s)) if end_s - start_s >= 40.0 else None
+    first_tr_s = float(matched[0])
+    start_s, end_s = float(first_tr_s + trim_edge_s), float(matched[-1] - trim_edge_s)
+    return (first_tr_s, max(0.0, start_s), min(duration_s, end_s)) if end_s - start_s >= 40.0 else None
+
+
+def detect_scan_window(raw, *, marker_pattern: str = "T  1", trim_edge_s: float = 4.0) -> tuple[float, float] | None:
+    """Return (first_TR + trim_edge_s, last_TR - trim_edge_s) when >=40 s remain, else None."""
+    bounds = _detect_scan_bounds(raw, marker_pattern=marker_pattern, trim_edge_s=trim_edge_s)
+    return None if bounds is None else (bounds[1], bounds[2])
 
 
 def _robust_sd(x: np.ndarray) -> float:
@@ -181,8 +188,13 @@ def respiration_from_cwl(
     if duration_s < 40.0:
         raise CwlError(f"CWL extraction requires at least 40 s of data (got {duration_s:.1f} s).")
 
-    if scan_window_s is None and fs is None and hasattr(cwl, "info") and trim_edge_s > 0:
-        scan_window_s = detect_scan_window(cwl, trim_edge_s=trim_edge_s)
+    scan_start_s: float | None = None
+    if scan_window_s is None and fs is None and hasattr(cwl, "info"):
+        bounds = _detect_scan_bounds(cwl, trim_edge_s=trim_edge_s)
+        if bounds is not None:
+            scan_start_s = bounds[0]
+            if trim_edge_s > 0:
+                scan_window_s = (bounds[1], bounds[2])
     if scan_window_s is not None:
         w0, w1 = max(0.0, float(scan_window_s[0])), min(duration_s, float(scan_window_s[1]))
         if w1 - w0 < 40.0:
@@ -284,10 +296,11 @@ def respiration_from_cwl(
         "status": status, "flags": flags, "dominant_rate_bpm": dominant_bpm, "spectral_peak_bpm": spec_bpm,
         "snr_db": snr_db, "coverage_frac": coverage_frac, "spike_frac": spike_frac,
         "selected_channels": selected, "primary_channel": primary_name, "channel_signs": signs,
-        "channel_snr_db": loop_snr, "scan_window_s": list(active_window) if active_window else None,
+        "channel_snr_db": loop_snr, "scan_start_s": scan_start_s,
+        "scan_window_s": list(active_window) if active_window else None,
         "polarity": "uncalibrated", "polarity_known": "false", "polarity_ambiguous": True,
         "ref_agreement_r": None, "ref_plv": None, "ref_polarity_sign": None, "ref_kind": None,
-        "ecg_agreement_r": None, "ecg_polarity_sign": None,
+        "ref_offset_s": None, "ecg_agreement_r": None, "ecg_polarity_sign": None,
     }
     resp = {
         "source": "cwl", "sampling_rate_hz": float(fs_out), "time_s": time_s,
@@ -313,8 +326,15 @@ def orient_cwl_to_reference(
     ref_kind: str = "fmri",
     min_r: float = 0.25,
     ref_time_s: np.ndarray | None = None,
+    ref_offset_s: float | None = None,
 ) -> dict:
-    """Orient CWL respiratory polarity against a simultaneous reference waveform."""
+    """Orient CWL respiratory polarity against a simultaneous reference waveform.
+
+    When ref_kind == "fmri" and ref_offset_s is None, a reference starting near
+    t = 0 (fMRI volume 0) is automatically shifted by resp["scan_start_s"] (the
+    first MRI trigger onset on the EEG clock) if detected. Pass ref_offset_s=0.0
+    if ref_time_s is already on the EEG recording clock.
+    """
     ref = np.asarray(ref_wave, dtype=float)
     if ref.ndim != 1 or ref.size < 2:
         raise ValueError("ref_wave must be a 1D array with at least two samples.")
@@ -336,6 +356,27 @@ def orient_cwl_to_reference(
     else:
         t_ref = np.arange(ref.size) / float(ref_fs)
 
+    applied_offset = 0.0
+    if ref_offset_s is not None:
+        if not np.isfinite(ref_offset_s):
+            raise ValueError("ref_offset_s must be finite.")
+        applied_offset = float(ref_offset_s)
+    elif ref_kind == "fmri":
+        scan_start = resp.get("scan_start_s")
+        if scan_start is None and isinstance(resp.get("qc"), dict):
+            scan_start = resp["qc"].get("scan_start_s")
+        finite_t = t_ref[good_ref]
+        if (
+            scan_start is not None
+            and np.isfinite(scan_start)
+            and scan_start > 0
+            and finite_t.size
+            and float(finite_t[0]) < 0.5 * float(scan_start)
+        ):
+            applied_offset = float(scan_start)
+    if applied_offset != 0.0:
+        t_ref = t_ref + applied_offset
+
     ref_on_cwl, ref_ph_on_cwl = np.full(t_cwl.size, np.nan), np.full(t_cwl.size, np.nan)
     for run in _observed_runs(good_ref):
         if run.stop - run.start < 2:
@@ -350,7 +391,8 @@ def orient_cwl_to_reference(
     joint = np.asarray(resp["valid"], dtype=bool) & np.isfinite(resp["wave"]) & np.isfinite(ref_on_cwl)
     min_samples = max(10, int(15.0 * fs))
     if int(joint.sum()) < min_samples:
-        update = {"ref_kind": ref_kind, "ref_agreement_r": None, "ref_plv": None, "ref_polarity_sign": None,
+        update = {"ref_kind": ref_kind, "ref_offset_s": applied_offset,
+                  "ref_agreement_r": None, "ref_plv": None, "ref_polarity_sign": None,
                   "orientation_reason": "insufficient overlapping valid reference samples"}
         resp.update(update)
         resp["qc"].update(update)
@@ -368,12 +410,12 @@ def orient_cwl_to_reference(
             resp["phase"] = np.angle(-np.exp(1j * resp["phase"]))
             _, resp["rate_bpm"] = _cycles(np.exp(1j * resp["phase"]), resp["valid"], fs, resp["band_hz"])
         update = {"polarity_known": "approximate", "polarity_ambiguous": False, "polarity": f"{ref_kind}-oriented (approximate)",
-                  "ref_kind": ref_kind, "ref_agreement_r": float(abs(r_val)),
+                  "ref_kind": ref_kind, "ref_offset_s": applied_offset, "ref_agreement_r": float(abs(r_val)),
                   "ref_plv": None if not np.isfinite(plv) else plv, "ref_polarity_sign": sign}
         resp["qc"].pop("orientation_reason", None)
         resp.pop("orientation_reason", None)
     else:
-        update = {"ref_kind": ref_kind, "ref_agreement_r": float(abs(r_val)),
+        update = {"ref_kind": ref_kind, "ref_offset_s": applied_offset, "ref_agreement_r": float(abs(r_val)),
                   "ref_plv": None if not np.isfinite(plv) else plv, "ref_polarity_sign": None,
                   "orientation_reason": f"weak reference correlation (|r| = {abs(r_val):.2f} < {min_r:.2f})"}
     resp.update(update)

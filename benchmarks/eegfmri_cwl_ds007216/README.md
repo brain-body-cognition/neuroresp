@@ -1,6 +1,6 @@
 # Carbon-wire loop breathing recovery in simultaneous EEG–fMRI (OpenNeuro ds007216)
 
-Can carbon-wire loops (`CWL`) mounted on an EEG cap recover breathing during simultaneous fMRI without a belt or usable chest ECG? In [OpenNeuro ds007216](https://openneuro.org/datasets/ds007216), 24 adults completed simultaneous 3T multiband fMRI (`TR = 2.0 s`, `MB = 3`, 13.5 Hz shot rate via `neuroresp extract`) and EEG with four carbon-wire loops (`Bergen_CWreg`, 250 Hz) plus in-bore ECG across 59 matched runs (46 sessions; 53 Siemens E11, 6 Siemens XA30; 46 `GradCPT`, 13 `ExperienceSampling`).
+Can carbon-wire loops (`CWL`) mounted on an EEG cap recover breathing during simultaneous fMRI without a belt or usable chest ECG? In [OpenNeuro ds007216](https://openneuro.org/datasets/ds007216), 24 adults completed simultaneous 3T multiband fMRI (`TR = 2.0 s`, `MB = 3`, 13.5 Hz shot rate via `neuroresp extract`) and gradient-/CWL-cleaned 250 Hz EEG with four carbon-wire loops plus in-bore ECG across 59 matched runs (46 sessions across two Siemens Prisma software builds, E11 and XA30; 46 sustained-attention `GradCPT` runs and 13 resting `ExperienceSampling` runs).
 
 ![Carbon-wire loop integration, Faraday quadrature, and cross-sensor PLV across 59 ds007216 runs](../../docs/figures/readme_cwl_ds007216.png)
 

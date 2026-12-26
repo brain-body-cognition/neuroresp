@@ -766,6 +766,30 @@ def _select_source(source, read_ecg, read_chpi, read_cwl=None):
         qc = meg_resp_qc(ecg)
         if source == "ecg" or (source == "auto" and qc["status"] != "fail" and not qc["polarity_ambiguous"]):
             return ecg
+    if read_chpi is None:
+        if source != "auto":
+            raise ValueError("cHPI source is not available for this input.")
+        if read_cwl is not None:
+            try:
+                cwl_resp = read_cwl()
+            except ValueError as cwl_exc:
+                reasons["cwl"] = str(cwl_exc)
+            else:
+                if ecg is not None:
+                    orient_cwl_to_ecg(cwl_resp, ecg)
+                if cwl_resp["qc"]["status"] != "fail" or ecg is None:
+                    if ecg is not None:
+                        reasons["ecg"] = "failed ECG QC or ambiguous polarity"
+                    cwl_resp["source_diagnostics"] = reasons
+                    return cwl_resp
+                reasons["cwl"] = "failed CWL QC"
+        if ecg is None:
+            raise ValueError(
+                f"No usable respiratory source: ECG: {reasons.get('ecg', 'unavailable')}; "
+                f"CWL: {reasons.get('cwl', 'unavailable')}"
+            )
+        ecg["source_diagnostics"] = {k: v for k, v in reasons.items() if k != "ecg"}
+        return ecg
     try:
         motion = read_chpi()
     except ValueError as exc:
@@ -893,6 +917,8 @@ def extract_from_raw(raw_path, ecg_ch=None, *, source="ecg", chpi_method="pitch_
                     raise ValueError(f"Found {len(picks)} usable ECG channels. Select one by name with --ecg-ch.")
             return respiration_from_ecg(raw.get_data(picks=[name])[0], raw.info["sfreq"])
 
+        has_meg = chpi_pos is not None or is_ctf(raw, raw_path) or len(mne.pick_types(raw.info, meg=True)) > 0
+
         def read_chpi():
             if chpi_pos is not None:
                 return _pose_archive(chpi_pos, chpi_method, skip_start_s, raw.n_times / raw.info["sfreq"])
@@ -903,7 +929,7 @@ def extract_from_raw(raw_path, ecg_ch=None, *, source="ecg", chpi_method="pitch_
         def read_cwl():
             return respiration_from_cwl(raw, cwl_ch=cwl_ch)
 
-        return _select_source(source, read_ecg, read_chpi, read_cwl)
+        return _select_source(source, read_ecg, read_chpi if (has_meg or source in {"chpi", "both"}) else None, read_cwl)
 
 
 def cli_run(argv=None) -> int:
@@ -1028,7 +1054,7 @@ def _write_meg_outputs(out, resp, prefix, no_plot, *, paired=False):
     if source == "chpi":
         name = f"{prefix or source}_chpi_qc.json"
     elif source == "cwl":
-        name = f"{prefix or source}_cwl_qc.json"
+        name = f"{prefix}_cwl_qc.json" if prefix else "cwl_qc.json"
     else:
         name = f"{prefix or source}_qc.json"
     qc_path = out / name
