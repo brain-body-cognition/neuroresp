@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 
@@ -331,3 +332,30 @@ def test_batch_writes_bids_derivative_description_and_preserves_edits(cohort, tm
     fresh = tmp_path / "fresh"
     assert run_batch(frame, fresh, plot=False)[0]["status"] == "ok"
     assert json.loads((fresh / "dataset_description.json").read_text())["GeneratedBy"] == desc["GeneratedBy"]
+
+
+def test_batch_header_options_and_cache(cohort, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    script = tmp_path / "extract.sbatch"
+    assert main(["batch", "plan", str(cohort), "--participant-label", "01", "--out", str(out),
+                 "--write-slurm", str(script), "--no-plot", "--pe-direction", "j-",
+                 "--trust-sidecar-tr"]) == 0
+    monkeypatch.setenv("SLURM_ARRAY_TASK_ID", "0")
+    command = shlex.split(script.read_text().splitlines()[-1])
+    assert main(command[1:]) == 0
+    dest = out / discover_bids_runs(cohort).iloc[0].out_dir
+    inputs = json.loads((dest / "run_status.json").read_text())["inputs"]
+    assert inputs["pe_direction"] == "j-" and inputs["trust_sidecar_tr"] is True
+    meta = json.loads((dest / "metadata.json").read_text())["extraction_metadata"]
+    assert meta["pe_direction_override"] == "j-" and meta["trust_sidecar_tr"] is True
+
+    calls = []
+    monkeypatch.setattr("neuroresp.batch._command", lambda *args: calls.append(args))
+    assert main(command[1:]) == 0
+    assert not calls
+    command.remove("--trust-sidecar-tr")
+    assert main(command[1:]) == 0
+    assert len(calls) == 1
+    command[command.index("--pe-direction") + 1] = "j"
+    assert main(command[1:]) == 0
+    assert len(calls) == 2

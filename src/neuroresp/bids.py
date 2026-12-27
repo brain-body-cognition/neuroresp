@@ -16,6 +16,7 @@ def _stem(path):
     return path.name.removesuffix(".gz").removesuffix(".nii")
 
 
+DIRECTIONS = ("i", "j", "k", "i-", "j-", "k-")
 _ECHO = re.compile(r"(?:^|_)echo-(\d+)(?=_|$)")
 
 
@@ -86,7 +87,8 @@ def _positive_number(value, field):
     return float(value)
 
 
-def parse_acquisition(img, sidecar, mode="auto", polarity=1):
+def parse_acquisition(img, sidecar, mode="auto", polarity=1,
+                      pe_direction: str | None = None, trust_sidecar_tr: bool = False):
     """Resolve BIDS timing entries to ascending native voxel indices per shot."""
     if isinstance(sidecar, (str, Path, tuple)):
         sources = sidecar if isinstance(sidecar, tuple) else (sidecar,)
@@ -104,6 +106,7 @@ def parse_acquisition(img, sidecar, mode="auto", polarity=1):
         raise ValueError(f"Unknown acquisition mode: {mode}")
     if polarity not in (-1, 1) or isinstance(polarity, bool):
         raise ValueError("polarity must be -1 or +1")
+    notes = []
     tr = _positive_number(sidecar.get("RepetitionTime"), "RepetitionTime")
     if "VolumeTiming" in sidecar:
         raise ValueError("VolumeTiming is incompatible with fixed RepetitionTime")
@@ -112,7 +115,9 @@ def parse_acquisition(img, sidecar, mode="auto", polarity=1):
         raise ValueError("Expected spatial units in mm")
     time_factor = {"sec": 1, "msec": 1e-3, "usec": 1e-6}.get(time_unit)
     if time_factor and not np.isclose(tr, img.header.get_zooms()[3] * time_factor, atol=1e-5):
-        raise ValueError("RepetitionTime disagrees with the NIfTI header")
+        if not trust_sidecar_tr:
+            raise ValueError("RepetitionTime disagrees with the NIfTI header")
+        notes.append("Sidecar RepetitionTime overrode the conflicting NIfTI header TR.")
     axes = img.affine[:3, :3]
     lengths = np.linalg.norm(axes, axis=0)
     if (not np.all(np.isfinite(img.affine)) or np.any(lengths <= 0)
@@ -122,10 +127,20 @@ def parse_acquisition(img, sidecar, mode="auto", polarity=1):
     _, header_pe, header_slice = img.header.get_dim_info()
     sd = sidecar.get("SliceEncodingDirection", "ijk"[2 if header_slice is None else header_slice])
     pd = sidecar.get("PhaseEncodingDirection")
-    valid = ("i", "j", "k", "i-", "j-", "k-")
-    if sd not in valid:
+    if sd not in DIRECTIONS:
         raise ValueError("Invalid SliceEncodingDirection")
-    if pd not in valid:
+    if pe_direction is not None:
+        if not isinstance(pe_direction, str) or pe_direction not in DIRECTIONS:
+            raise ValueError(f"Invalid pe_direction: expected one of {DIRECTIONS}")
+        if pd is None:
+            notes.append(f"Missing PhaseEncodingDirection. Using explicit override {pe_direction}.")
+        elif pd != pe_direction:
+            notes.append(f"Explicit override {pe_direction} replaced sidecar PhaseEncodingDirection {pd}.")
+        pd = pe_direction
+    elif "PhaseEncodingDirection" not in sidecar and header_pe is not None and "ijk"[header_pe] != sd[0]:
+        pd = "ijk"[header_pe]
+        notes.append(f"PhaseEncodingDirection inferred from NIfTI dim_info ({pd}). Sign is unverified.")
+    if pd not in DIRECTIONS:
         raise ValueError("Missing or invalid PhaseEncodingDirection")
     sa, pa = "ijk".index(sd[0]), "ijk".index(pd[0])
     if header_slice is not None and sa != header_slice:
@@ -140,7 +155,6 @@ def parse_acquisition(img, sidecar, mode="auto", polarity=1):
     if declared is not None and (type(declared) not in (int, float) or not np.isfinite(declared)
                                  or declared != int(declared) or not 1 <= declared <= ns):
         raise ValueError("Invalid MultibandAccelerationFactor")
-    notes = []
     timing = sidecar.get("SliceTiming")
     try:
         timing = np.asarray(timing)

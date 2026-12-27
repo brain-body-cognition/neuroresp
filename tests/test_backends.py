@@ -432,3 +432,56 @@ def test_afni_warns_on_mb2_thin_stacks():
         warnings.simplefilter("always")
         register_afni("3dvolreg", img, data, data[..., 0], acq)
     assert any("MB = 2" in str(w.message) for w in caught)
+
+
+def test_archival_phase_direction(synthetic_multiband_scan):
+    img, meta, _ = synthetic_multiband_scan
+    assert not parse_acquisition(img, meta).warnings
+    for invalid in ("", "x", "j+", 1):
+        with pytest.raises(ValueError, match="pe_direction"):
+            parse_acquisition(img, meta, pe_direction=invalid)
+    with pytest.raises(ValueError, match="slice plane"):
+        parse_acquisition(img, meta, pe_direction="k-")
+
+    del meta["PhaseEncodingDirection"]
+    for axis in (None, 2):
+        img.header.set_dim_info(phase=axis)
+        with pytest.raises(ValueError, match="Missing or invalid PhaseEncodingDirection"):
+            parse_acquisition(img, meta)
+    img.header.set_dim_info(phase=0)
+    acq = parse_acquisition(img, meta)
+    assert acq.phase_direction == "i" and acq.pe_sign == 1
+    assert "dim_info" in acq.warnings[0] and "unverified" in acq.warnings[0]
+    explicit = parse_acquisition(img, meta, pe_direction="i-")
+    assert explicit.pe_sign == -1 and "override" in explicit.warnings[0]
+    meta["PhaseEncodingDirection"] = "j"
+    with pytest.raises(ValueError, match="NIfTI phase axis"):
+        parse_acquisition(img, meta)
+    with pytest.raises(ValueError, match="NIfTI phase axis"):
+        parse_acquisition(img, meta, pe_direction="j-")
+    corrected = parse_acquisition(img, meta, pe_direction="i-")
+    assert corrected.phase_direction == "i-" and "sidecar" in corrected.warnings[0]
+
+
+def test_extract_header_overrides_and_qc(tmp_path, synthetic_multiband_scan):
+    from neuroresp.cli import main
+
+    img, meta, _ = synthetic_multiband_scan
+    img.header.set_xyzt_units("mm", "msec")
+    img.header.set_zooms((*img.header.get_zooms()[:3], 2000))
+    with pytest.raises(ValueError, match="RepetitionTime disagrees with the NIfTI header"):
+        parse_acquisition(img, meta)
+    path = save_run(tmp_path, img, meta)
+    out = tmp_path / "out"
+    assert main(["extract", str(path), "--out", str(out), "--no-plot",
+                 "--pe-direction", "j-", "--trust-sidecar-tr"]) == 0
+    saved = json.loads((out / "metadata.json").read_text())
+    acq = saved["acquisition"]
+    assert acq["tr_s"] == meta["RepetitionTime"] and acq["pe_sign"] == -1
+    assert nib.load(path).header.get_zooms()[3] == 2000
+    assert saved["extraction_metadata"]["pe_direction_override"] == "j-"
+    assert saved["extraction_metadata"]["trust_sidecar_tr"] is True
+    assert any("NIfTI header TR" in note for note in acq["warnings"])
+    assert any("PhaseEncodingDirection" in note for note in acq["warnings"])
+    assert set(acq["warnings"]) <= set(saved["qc"]["flags"])
+    assert saved["qc"]["status"] == "warn"

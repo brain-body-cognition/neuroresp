@@ -13,7 +13,8 @@ from neuroresp.types import ExtractionResult
 
 def run_extraction(image_path, sidecar_path=None, backend="python2d", mode="auto", polarity=1,
                    skip_initial=5, reference="median", whole_volume=False, jobs=4,
-                   afni_exe="3dvolreg") -> ExtractionResult:
+                   afni_exe="3dvolreg", pe_direction: str | None = None,
+                   trust_sidecar_tr: bool = False) -> ExtractionResult:
     """Estimate apparent image displacement relative to a native-grid reference.
 
     tx_mm and ty_mm follow the two in-plane voxel axes in ascending axis order.
@@ -23,7 +24,7 @@ def run_extraction(image_path, sidecar_path=None, backend="python2d", mode="auto
     """
     path, sidecar = resolve_bids_input(image_path, sidecar_path)
     img = nib.load(path)
-    acq = parse_acquisition(img, sidecar, mode, polarity)
+    acq = parse_acquisition(img, sidecar, mode, polarity, pe_direction, trust_sidecar_tr)
     if type(jobs) is not int or jobs < 1:
         raise ValueError("jobs must be a positive integer")
     if type(skip_initial) is not int or skip_initial < 0:
@@ -91,7 +92,7 @@ def run_extraction(image_path, sidecar_path=None, backend="python2d", mode="auto
     elif whole_volume:
         whole = table_for((0, whole_offset, tuple(range(acq.n_slices))))
     sources = sidecar if isinstance(sidecar, tuple) else (sidecar,)
-    return ExtractionResult(acq, backend, reference, shots, whole, {
+    metadata = {
         "source_image": str(path), "source_sidecar": str(sources[-1]),
         "source_sidecars": [str(source) for source in sources],
         "whole_volume_offset_s": whole_offset,
@@ -99,7 +100,12 @@ def run_extraction(image_path, sidecar_path=None, backend="python2d", mode="auto
         "unmeasurable_shots": int(missing.sum()),
         "skip_initial": skip_initial, "in_plane_axes": ["ijk"[a] for a in plane],
         "translation_convention": "Apparent image displacement from the reference, in native mm",
-    })
+    }
+    if pe_direction is not None:
+        metadata["pe_direction_override"] = pe_direction
+    if trust_sidecar_tr:
+        metadata["trust_sidecar_tr"] = True
+    return ExtractionResult(acq, backend, reference, shots, whole, metadata)
 
 
 __all__ = ["run_extraction"]
