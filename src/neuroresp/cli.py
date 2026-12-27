@@ -15,6 +15,7 @@ def _add_header_options(parser):
     from .bids import DIRECTIONS
 
     parser.add_argument("--pe-direction", choices=DIRECTIONS, help="Supply or override BIDS PhaseEncodingDirection")
+    parser.add_argument("--slice-direction", choices=DIRECTIONS, help="Supply or override BIDS SliceEncodingDirection")
     parser.add_argument("--trust-sidecar-tr", action="store_true",
                         help="Use sidecar RepetitionTime even when the NIfTI header disagrees")
 
@@ -28,7 +29,8 @@ def _extract(args):
     result = run_extraction(args.image, sidecar_path=args.sidecar, backend=args.backend,
                             mode=args.mode, skip_initial=args.skip_initial,
                             reference=args.reference, whole_volume=args.whole_volume, jobs=args.jobs,
-                            pe_direction=args.pe_direction, trust_sidecar_tr=args.trust_sidecar_tr)
+                            pe_direction=args.pe_direction, slice_direction=args.slice_direction,
+                            trust_sidecar_tr=args.trust_sidecar_tr)
     resp = process_extraction(result)
     if "status" not in resp.qc:
         resp.qc.update(compute_qc(resp, result))

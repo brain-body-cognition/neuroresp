@@ -326,3 +326,25 @@ def test_near_volume_rate_harmonic_lock(bpm, expected):
     assert any("near_tr_harmonic_lock" in f for f in resp.qc["flags"]) is expected
     if expected:
         assert resp.qc["status"] == "warn"
+
+
+def test_dominant_volume_harmonic_warning():
+    result = _recording()
+    result.acquisition = replace(result.acquisition, tr_s=2.0)
+    result.shots["time_s"] *= 2 / 1.6
+    resp = process_extraction(result)
+    assert resp.qc["status"] == "pass"
+    # Add a residual volume-rate component after stack centring. The second
+    # component keeps the harmonic below the narrow-lock power threshold.
+    t = resp.time_s
+    resp.raw_pe_mm = np.sin(np.pi * t) + 0.8 * np.sin(2 * np.pi * 0.25 * t)
+    qc = compute_qc(resp, result)
+    assert qc["dominant_rate_bpm"] == pytest.approx(30)
+    assert not qc["near_tr_harmonic_lock"]
+    assert qc["status"] == "warn"
+    assert any("k/TR" in flag for flag in qc["flags"])
+
+    # Hold the spectrum fixed to isolate the one-shot exemption.
+    result.acquisition = replace(result.acquisition, offsets_s=(0.,),
+                                 slice_groups=(tuple(range(16)),), mode="whole_volume")
+    assert compute_qc(resp, result)["status"] == "pass"

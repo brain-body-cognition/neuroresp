@@ -463,6 +463,26 @@ def test_archival_phase_direction(synthetic_multiband_scan):
     assert corrected.phase_direction == "i-" and "sidecar" in corrected.warnings[0]
 
 
+def test_slice_direction_override(synthetic_multiband_scan):
+    img, meta, _ = synthetic_multiband_scan
+    original = parse_acquisition(img, meta)
+    flipped = parse_acquisition(img, meta, slice_direction="k-")
+    assert flipped.slice_timing_s == tuple(reversed(meta["SliceTiming"]))
+    assert flipped.pe_sign == original.pe_sign
+    assert "sidecar SliceEncodingDirection" in flipped.warnings[0]
+    del meta["SliceEncodingDirection"]
+    assert parse_acquisition(img, meta) == original
+    assert "Missing SliceEncodingDirection" in parse_acquisition(img, meta, slice_direction="k").warnings[0]
+    for invalid in ("", "x", "k+", 1):
+        with pytest.raises(ValueError, match="slice_direction"):
+            parse_acquisition(img, meta, slice_direction=invalid)
+    with pytest.raises(ValueError, match="slice plane"):
+        parse_acquisition(img, meta, slice_direction="j-")
+    img.header.set_dim_info(slice=2)
+    with pytest.raises(ValueError, match="NIfTI slice axis"):
+        parse_acquisition(img, meta, slice_direction="i")
+
+
 def test_extract_header_overrides_and_qc(tmp_path, synthetic_multiband_scan):
     from neuroresp.cli import main
 
@@ -474,11 +494,13 @@ def test_extract_header_overrides_and_qc(tmp_path, synthetic_multiband_scan):
     path = save_run(tmp_path, img, meta)
     out = tmp_path / "out"
     assert main(["extract", str(path), "--out", str(out), "--no-plot",
-                 "--pe-direction", "j-", "--trust-sidecar-tr"]) == 0
+                 "--pe-direction", "j-", "--slice-direction", "k-", "--trust-sidecar-tr"]) == 0
     saved = json.loads((out / "metadata.json").read_text())
     acq = saved["acquisition"]
     assert acq["tr_s"] == meta["RepetitionTime"] and acq["pe_sign"] == -1
     assert nib.load(path).header.get_zooms()[3] == 2000
+    assert saved["extraction_metadata"]["slice_direction_override"] == acq["slice_direction"] == "k-"
+    assert any("SliceEncodingDirection" in note for note in acq["warnings"])
     assert saved["extraction_metadata"]["pe_direction_override"] == "j-"
     assert saved["extraction_metadata"]["trust_sidecar_tr"] is True
     assert any("NIfTI header TR" in note for note in acq["warnings"])

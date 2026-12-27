@@ -212,15 +212,17 @@ def _hybrid_qc(summary, mri, belt):
     return {"qc": qc, "mri_qc_status": mri.get("status"), "belt_qc_status": belt.get("status")}
 
 
-def _header_args(pe_direction, trust_sidecar_tr):
+def _header_args(pe_direction, slice_direction, trust_sidecar_tr):
     args = ["--pe-direction", pe_direction] if pe_direction is not None else []
+    if slice_direction is not None:
+        args.extend(["--slice-direction", slice_direction])
     if trust_sidecar_tr:
         args.append("--trust-sidecar-tr")
     return args
 
 
 def run_manifest_row(row, out_dir, *, workflow=None, jobs=2, backend="python2d", mode="auto",
-                     skip_existing=True, plot=True, pe_direction=None, trust_sidecar_tr=False):
+                     skip_existing=True, plot=True, pe_direction=None, slice_direction=None, trust_sidecar_tr=False):
     """Process one manifest row, retaining an error record even if its directory is blocked."""
     root = Path(out_dir).resolve()
     dest = (root / row["out_dir"]).resolve()
@@ -233,6 +235,8 @@ def run_manifest_row(row, out_dir, *, workflow=None, jobs=2, backend="python2d",
               "backend": backend, "mode": mode}
     if pe_direction is not None:
         inputs["pe_direction"] = pe_direction
+    if slice_direction is not None:
+        inputs["slice_direction"] = slice_direction
     if trust_sidecar_tr:
         inputs["trust_sidecar_tr"] = True
     writable = False
@@ -254,7 +258,7 @@ def run_manifest_row(row, out_dir, *, workflow=None, jobs=2, backend="python2d",
             raise ValueError("MRI extraction requires a magnitude BOLD image")
         # Legacy status files without inputs can only represent default header handling.
         matching = (previous["inputs"] == inputs if "inputs" in previous
-                    else pe_direction is None and not trust_sidecar_tr)
+                    else pe_direction is None and slice_direction is None and not trust_sidecar_tr)
         if (previous.get("workflow") == workflow and previous.get("status") == "ok"
                 and matching and not _missing(dest, workflow)):
             return previous
@@ -271,7 +275,7 @@ def run_manifest_row(row, out_dir, *, workflow=None, jobs=2, backend="python2d",
                      and not _missing(mri, "extract"))
             if not reuse:
                 _command("extract", row["bold_path"], "--out", mri, "--mode", mode, "--backend", backend,
-                         "--jobs", jobs, *_header_args(pe_direction, trust_sidecar_tr), *plot_args)
+                         "--jobs", jobs, *_header_args(pe_direction, slice_direction, trust_sidecar_tr), *plot_args)
         if workflow == "belt" or (workflow == "extract-fuse" and paired):
             stage = "belt"
             _command("belt", row["physio_path"], "--out", belt, *plot_args)
@@ -331,7 +335,7 @@ def _worker_init():
 
 def run_batch(manifest, out_dir, *, workflow=None, workers=1, jobs=2, backend="python2d",
               mode="auto", skip_existing=True, array_index=None, plot=True, aggregate=True,
-              pe_direction=None, trust_sidecar_tr=False):
+              pe_direction=None, slice_direction=None, trust_sidecar_tr=False):
     frame = _table(manifest)
     if workers < 1 or jobs < 1 or frame.out_dir.duplicated().any():
         raise ValueError("Expected positive worker/job counts and unique run directories")
@@ -352,7 +356,8 @@ def run_batch(manifest, out_dir, *, workflow=None, workers=1, jobs=2, backend="p
         frame = frame.iloc[[int(index)]]
     worker = partial(run_manifest_row, out_dir=out_dir, workflow=workflow, jobs=jobs, backend=backend,
                      mode=mode, skip_existing=skip_existing, plot=plot,
-                     pe_direction=pe_direction, trust_sidecar_tr=trust_sidecar_tr)
+                     pe_direction=pe_direction, slice_direction=slice_direction,
+                     trust_sidecar_tr=trust_sidecar_tr)
     rows = frame.to_dict("records")
     if workers > 1 and len(rows) > 1:
         with ProcessPoolExecutor(max_workers=workers, initializer=_worker_init) as pool:
@@ -367,14 +372,14 @@ def run_batch(manifest, out_dir, *, workflow=None, workers=1, jobs=2, backend="p
 
 def write_slurm_script(manifest_path, out_dir, sbatch_path, workflow=None, *, jobs=2,
                        backend="python2d", mode="auto", skip_existing=True, plot=True,
-                       pe_direction=None, trust_sidecar_tr=False):
+                       pe_direction=None, slice_direction=None, trust_sidecar_tr=False):
     n = len(_table(manifest_path))
     if n == 0 or jobs < 1:
         raise ValueError("A Slurm array needs a non-empty manifest and positive CPU count")
     command = ["neuroresp", "batch", "run", str(Path(manifest_path).resolve()), "--out",
                str(Path(out_dir).resolve()), "--array-index", "slurm", "--jobs", str(jobs),
                "--mode", mode, "--backend", backend, "--no-aggregate"]
-    command += _header_args(pe_direction, trust_sidecar_tr)
+    command += _header_args(pe_direction, slice_direction, trust_sidecar_tr)
     if workflow:
         command += ["--workflow", workflow]
     if skip_existing:
@@ -539,7 +544,8 @@ def cli_run(argv=None):
         print(json.dumps(aggregate_cohort(args.out, args.manifest, plot=not args.no_plot)))
         return 0
     options = dict(workflow=args.workflow, jobs=args.jobs, backend=args.backend, mode=args.mode, plot=not args.no_plot,
-                   pe_direction=args.pe_direction, trust_sidecar_tr=args.trust_sidecar_tr)
+                   pe_direction=args.pe_direction, slice_direction=args.slice_direction,
+                   trust_sidecar_tr=args.trust_sidecar_tr)
     filters = {k: getattr(args, k) for k in ("subjects", "sessions", "tasks", "acqs", "runs")}
     manifest = getattr(args, "manifest", None) or args.input
     if manifest is None or (getattr(args, "manifest", None) and args.input and not args.input.is_dir()):

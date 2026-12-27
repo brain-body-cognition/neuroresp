@@ -130,6 +130,16 @@ def compute_qc(resp: RespSeries, result: ExtractionResult) -> dict:
             status = "warn"
         flags.append("near_tr_harmonic_lock: respiration lies near a volume-rate harmonic; "
                      "stack centring may distort respiratory amplitude and phase.")
+    elif result.acquisition.n_shots > 1 and rate is not None and len(f) >= 2:
+        # A broad peak can coincide with k/TR without meeting the narrow-line test.
+        df = float(f[1] - f[0])
+        f_peak = float(f[band][np.argmax(psd[band])])
+        harmonics = np.arange(1, int(np.floor((high + df) * tr)) + 1) / tr
+        if harmonics.size and np.any(np.abs(f_peak - harmonics) <= df + 1e-12):
+            if status == "pass":
+                status = "warn"
+            flags.append("Dominant spectral peak coincides with a volume-rate harmonic (k/TR); "
+                         "residual per-slice drift or slice-order structure may bias spectral rate and SNR.")
     return {
         "near_tr_harmonic_lock": near_lock,
         "spectral_snr_db": snr,

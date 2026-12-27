@@ -339,7 +339,7 @@ def test_batch_header_options_and_cache(cohort, tmp_path, monkeypatch):
     script = tmp_path / "extract.sbatch"
     assert main(["batch", "plan", str(cohort), "--participant-label", "01", "--out", str(out),
                  "--write-slurm", str(script), "--no-plot", "--pe-direction", "j-",
-                 "--trust-sidecar-tr"]) == 0
+                 "--slice-direction", "k-", "--trust-sidecar-tr"]) == 0
     monkeypatch.setenv("SLURM_ARRAY_TASK_ID", "0")
     command = shlex.split(script.read_text().splitlines()[-1])
     assert main(command[1:]) == 0
@@ -347,6 +347,7 @@ def test_batch_header_options_and_cache(cohort, tmp_path, monkeypatch):
     inputs = json.loads((dest / "run_status.json").read_text())["inputs"]
     assert inputs["pe_direction"] == "j-" and inputs["trust_sidecar_tr"] is True
     meta = json.loads((dest / "metadata.json").read_text())["extraction_metadata"]
+    assert inputs["slice_direction"] == meta["slice_direction_override"] == "k-"
     assert meta["pe_direction_override"] == "j-" and meta["trust_sidecar_tr"] is True
 
     calls = []
@@ -359,3 +360,6 @@ def test_batch_header_options_and_cache(cohort, tmp_path, monkeypatch):
     command[command.index("--pe-direction") + 1] = "j"
     assert main(command[1:]) == 0
     assert len(calls) == 2
+    command[command.index("--slice-direction") + 1] = "k"
+    assert main(command[1:]) == 0
+    assert len(calls) == 3

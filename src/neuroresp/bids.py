@@ -88,7 +88,8 @@ def _positive_number(value, field):
 
 
 def parse_acquisition(img, sidecar, mode="auto", polarity=1,
-                      pe_direction: str | None = None, trust_sidecar_tr: bool = False):
+                      pe_direction: str | None = None, trust_sidecar_tr: bool = False,
+                      slice_direction: str | None = None):
     """Resolve BIDS timing entries to ascending native voxel indices per shot."""
     if isinstance(sidecar, (str, Path, tuple)):
         sources = sidecar if isinstance(sidecar, tuple) else (sidecar,)
@@ -127,6 +128,14 @@ def parse_acquisition(img, sidecar, mode="auto", polarity=1,
     _, header_pe, header_slice = img.header.get_dim_info()
     sd = sidecar.get("SliceEncodingDirection", "ijk"[2 if header_slice is None else header_slice])
     pd = sidecar.get("PhaseEncodingDirection")
+    if slice_direction is not None:
+        if not isinstance(slice_direction, str) or slice_direction not in DIRECTIONS:
+            raise ValueError(f"Invalid slice_direction: expected one of {DIRECTIONS}")
+        if "SliceEncodingDirection" not in sidecar:
+            notes.append(f"Missing SliceEncodingDirection. Using explicit override {slice_direction}.")
+        else:
+            notes.append(f"Explicit override {slice_direction} for sidecar SliceEncodingDirection {sd}.")
+        sd = slice_direction
     if sd not in DIRECTIONS:
         raise ValueError("Invalid SliceEncodingDirection")
     if pe_direction is not None:
