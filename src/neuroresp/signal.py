@@ -169,7 +169,8 @@ def process_extraction(
     if regress_nuisance:
         columns.extend(k for k in ("ro_mm", "inplane_rot_deg") if k in shots)
     values = shots[columns].replace([np.inf, -np.inf], np.nan)
-    centered = values - values.groupby(shots["stack"]).transform("median")
+    medians = values.groupby(shots["stack"]).transform("median")
+    centered = values - medians
     finite = np.isfinite(centered.to_numpy()).all(axis=1)
     acq = result.acquisition
     n = acq.n_frames * acq.n_shots
@@ -186,10 +187,13 @@ def process_extraction(
     still = np.zeros(n, dtype=bool)
     spike_mask = np.zeros(n, dtype=bool)
     # The acquisition clock includes blackouts at the beginning and end of a run.
-    # Explicitly invalid shots also invalidate their nearest regular-grid sample.
+    # A stack with no finite PE anywhere (e.g. an air slice) is a regular
+    # sampling pause. Only transient failures invalidate a grid sample within
+    # a span. The run boundaries below still exclude long gaps and margins.
+    dropout = ~finite & medians["pe_mm"].notna().to_numpy()
     nearest = np.rint((time - grid[0]) * fs).astype(int)
     invalid = np.zeros(n, dtype=bool)
-    invalid[nearest[~finite & (nearest >= 0) & (nearest < n)]] = True
+    invalid[nearest[dropout & (nearest >= 0) & (nearest < n)]] = True
     rows = np.flatnonzero(finite)
     gap_limit = max(2.5, 2.5 * acq.tr_s)
     splits = np.flatnonzero(np.diff(time[rows]) > gap_limit) + 1

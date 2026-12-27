@@ -39,7 +39,7 @@ Each run records an overall `status` of `pass`, `warn`, or `fail`, along with de
 
 | Modality | What is checked | Main screening thresholds |
 | :--- | :--- | :--- |
-| **fMRI (`extract`)** | Unfiltered spectral SNR, shot coverage, stillness, motion spikes, and harmonic locking | SNR below 3 dB warns. Coverage below 90% warns and below 75% fails. Stillness of 20% or more, spikes of 5% or more, or a narrow spectral line near a `k / TR` harmonic warns. Fewer than two peaks fails. |
+| **fMRI (`extract`)** | Unfiltered spectral SNR, PE time-series coverage, stillness, motion spikes, and harmonic locking | SNR below 3 dB warns. Coverage below 90% warns and below 75% fails. Stillness of 20% or more, spikes of 5% or more, or a narrow spectral line near a `k / TR` harmonic warns. Fewer than two peaks fails. |
 | **Belt & airflow (`belt`, `airflow`)** | Rail saturation, loose-strap dropouts, clipped cycles, and sigh censoring | Clipped cycles are excluded from depth variability, and any rail clipping censors `sigh_rate_per_min`. Rail clipping above 5% marks `depth_valid` false. |
 | **ECG (`meg`)** | Physical modulation above quantisation noise, RSA polarity confidence, and rate shifts | Unmodulated ECG traces fail QC and have phase invalidated. Sustained rate shifts of at least 6 bpm and a 1.5x ratio set `rate_nonstationary`. |
 | **MEG head coils (`meg --source chpi`)** | Active carrier or fiducial geometry preflight, quiet coverage, and head fidgets | Coverage below 75% warns and below 25% fails. |
@@ -66,6 +66,8 @@ In addition to the five shared files, `extract` saves per-shot registration esti
 | `motion_spike_mask` | 0 / 1 | Isolated shot jumps above 5 MAD masked before interpolation |
 | `rv_amp`, `rvt` | mm, mm/s | Six-second rolling SD and breath excursion divided by cycle duration |
 | `observed_mask` | 0 / 1 | Grid support from finite shots, 0 across extended gaps |
+
+For fMRI, `coverage_frac` is the fraction of regular samples with finite `raw_pe_mm` (`observed_mask = 1`), and `gap_frac` is the remaining fraction. Short pauses at stacks with no finite PE anywhere in the run are interpolated between neighbouring measurements. Transient failures on supported stacks, long gaps and missing ends remain uncovered. Use `slice_stacks.csv` to count directly measured shots.
 
 ### fMRI denoising (`neuroresp denoise`)
 

@@ -180,7 +180,7 @@ def save_qc_figure(resp: RespSeries, result: ExtractionResult, output_path: Path
         ("Dominant respiratory rate", "dominant_rate_bpm", ".1f", " bpm"),
         ("Respiratory spectral SNR", "spectral_snr_db", ".1f", " dB"),
         ("Band power above volume Nyquist", "fraction_power_above_volume_nyquist", ".1%", ""),
-        ("Observed shot coverage", "coverage_frac", ".1%", ""),
+        ("PE time-series coverage", "coverage_frac", ".1%", ""),
         ("Stillness", "stillness_fraction", ".1%", ""),
         ("Motion spikes", "spike_fraction", ".1%", ""),
     ]

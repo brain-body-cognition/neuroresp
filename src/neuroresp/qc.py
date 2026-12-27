@@ -100,7 +100,7 @@ def compute_qc(resp: RespSeries, result: ExtractionResult) -> dict:
     coverage = float(np.mean(np.isfinite(resp.raw_pe_mm)))
     if coverage < 0.90:
         status = "fail" if coverage < 0.75 else "warn"
-        flags.append(f"Observed shot coverage is {coverage:.1%} of the acquisition.")
+        flags.append(f"PE time-series coverage is {coverage:.1%} of the acquisition.")
     if rate is None or len(resp.peaks_idx) < 2 or len(resp.troughs_idx) < 1:
         status = "fail"
         flags.append("Insufficient respiratory cycles to estimate breath timing.")

@@ -45,6 +45,63 @@ def _recording(frequency=0.287, hold=False, spikes=False, nuisance=False, frames
     return ExtractionResult(acq, "synthetic", "median", shots.sample(frac=1, random_state=7))
 
 
+def _single_band_with_air(hz=0.287):
+    tr, slices, frames = 2.5, 38, 72
+    stack = np.tile(np.arange(slices), frames)
+    offsets = np.arange(slices) * tr / slices
+    t = np.repeat(np.arange(frames), slices) * tr + offsets[stack]
+    pe = np.sin(2 * np.pi * hz * t) + np.linspace(-1, 1, slices)[stack]
+    pe[(stack < 2) | (stack >= 36)] = np.nan
+    acq = Acquisition(tr, "k", "j", tuple(offsets), tuple((i,) for i in range(slices)),
+                      2, 1, 0, 1, frames, slices, 1, "single_band_2d")
+    return ExtractionResult(acq, "synthetic", "median",
+                            pd.DataFrame(dict(time_s=t, stack=stack, pe_mm=pe)))
+
+
+def test_air_slices_preserve_breaths_across_volumes(tmp_path):
+    result = _single_band_with_air()
+    resp = process_extraction(result)
+    assert resp.qc["dominant_rate_bpm"] == pytest.approx(60 * 0.287, abs=0.6)
+    assert not resp.qc["near_tr_harmonic_lock"]
+    assert not resp.motion_spike_mask.any()
+    for events in (resp.peaks_idx, resp.troughs_idx):
+        assert abs(len(events) - 180 * 0.287) < 2
+    observed = np.ones(len(resp.time_s), dtype=bool)
+    observed[:2] = observed[-2:] = False
+    np.testing.assert_array_equal(np.isfinite(resp.raw_pe_mm), observed)
+    paths = write_extraction_outputs(tmp_path, result, resp)
+    summary = json.loads(paths["summary_json"].read_text())
+    assert summary["cycle_rate_median_bpm"] == pytest.approx(60 * 0.287, abs=0.4)
+    loaded = load_resp_csv(paths["respiration_csv"])
+    assert loaded.qc == resp.qc
+    assert loaded.qc["coverage_frac"] == pytest.approx(observed.mean())
+
+
+def test_air_slices_preserve_near_tr_warning():
+    # Exact locking would leave a constant value per stack after centring.
+    resp = process_extraction(_single_band_with_air(23.94 / 60))
+    assert resp.qc["near_tr_harmonic_lock"]
+    assert resp.qc["status"] == "warn"
+
+
+def test_air_slices_preserve_transient_and_extended_dropouts():
+    result = _single_band_with_air()
+    shot = 10 * 38 + 15
+    result.shots.loc[shot, "pe_mm"] = np.nan
+    result.shots.loc[result.shots.time_s.between(60, 80, inclusive="left"), "pe_mm"] = np.nan
+    resp = process_extraction(result)
+    missing = np.zeros(len(resp.time_s), dtype=bool)
+    missing[:2] = missing[-2:] = missing[shot] = True
+    # The long gap extends to the nearest supported slice on each side.
+    missing[24 * 38 - 2:32 * 38 + 2] = True
+    for series in (resp.raw_pe_mm, resp.respiration, resp.rv_amp, resp.phase_rad):
+        np.testing.assert_array_equal(np.isnan(series), missing)
+    assert resp.qc["gap_frac"] == pytest.approx(missing.mean())
+    assert resp.qc["coverage_frac"] == pytest.approx((~missing).mean())
+    assert resp.qc["status"] == "warn"
+    assert any("coverage" in flag for flag in resp.qc["flags"])
+
+
 @pytest.mark.parametrize("hz,above", [(0.237, False), (0.371, True)])
 def test_clean_sinusoid(hz, above):
     result = _recording(hz)
