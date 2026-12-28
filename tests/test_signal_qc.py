@@ -138,6 +138,20 @@ def test_hold_masks_phase_and_excludes_phantom_breaths(hz):
     assert resp.qc["stillness_fraction"] == pytest.approx(20 / 240, abs=0.02)
 
 
+def test_multiband_hold_tolerates_isolated_stack_jitter():
+    result = _recording(0.25, hold=True)
+    shots = result.shots.sort_values("time_s").copy()
+    # Add sub-spike jitter to one single stack every ~1.6 s during the hold.
+    jitter = shots["time_s"].between(80, 100) & (shots["stack"] == 3)
+    shots.loc[jitter, "pe_mm"] += np.where(np.arange(jitter.sum()) % 2 == 0, 0.25, -0.25)
+    result.shots = shots
+    resp = process_extraction(result)
+    inside = (resp.time_s >= 82) & (resp.time_s <= 98)
+    assert resp.stillness_mask[inside].all()
+    for indices in (resp.peaks_idx, resp.troughs_idx):
+        assert not np.any((resp.time_s[indices] >= 81) & (resp.time_s[indices] < 99))
+
+
 @pytest.mark.parametrize("missing_rows", [True, False], ids=["omitted-shots", "nan-pe"])
 @pytest.mark.parametrize("frames,status", [(100, "warn"), (40, "fail")])
 def test_twenty_second_gap_has_no_phase_or_breaths(missing_rows, frames, status):

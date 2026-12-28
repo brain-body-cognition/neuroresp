@@ -78,15 +78,18 @@ def _within_stack_stillness(shots, cleaned, spikes, grid, tr, rel_thresh, min_s)
     time = shots["time_s"].to_numpy()
     values = pd.Series(np.where(spikes, np.nan, cleaned))
     change = values.groupby(shots["stack"].to_numpy()).diff().abs().to_numpy()
-    finite = change[np.isfinite(change)]
+    valid = np.isfinite(change)
     quiet = np.zeros(len(grid), dtype=bool)
-    if not finite.size:
+    if not valid.any():
         return quiet
-    threshold = max(rel_thresh * np.percentile(finite, 75), 1e-12)
-    # A small within-stack change alone could be a turning point. Require
-    # sustained agreement across interleaved stacks for the full minimum time.
-    small = np.interp(grid, time, change) <= threshold
     dt = grid[1] - grid[0]
+    interp = np.interp(grid, time[valid], change[valid])
+    # Pool per-stack changes across one volume (~1 TR) so an isolated noisy
+    # stack sample does not fragment a sustained breath hold.
+    window = max(1, int(round(tr / dt)))
+    pooled = pd.Series(interp).rolling(window, center=True, min_periods=1).median().to_numpy()
+    threshold = max(rel_thresh * np.percentile(pooled, 75), 1e-12)
+    small = pooled <= threshold
     for a, b in _runs(small):
         if (b - a) * dt >= min_s:
             quiet[np.searchsorted(grid, grid[a] - tr):b] = True
