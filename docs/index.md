@@ -4,6 +4,8 @@ neuroresp is a Python toolkit for recovering breathing from neuroimaging recordi
 
 A recovered trace can help you study breathing itself, or model its effects on the images. In fMRI, those effects include changes that follow individual breaths and slower fluctuations in the signal. What you can recover depends on the recording: a trace that gives a good estimate of breathing rate may not tell you how deep a breath was or precisely when it began. See the [measurement limits](comparisons.md#measurement-limits) before choosing a method.
 
+For guidance on what to retain during acquisition and data sharing, see [Preserving cardiorespiratory information in neuroimaging archives](preserving-cardiorespiratory-information.md).
+
 ## Selecting a workflow
 
 Choose the command matching your recording format. Find harmonised respiratory recordings in the [HARP public archive](https://huggingface.co/datasets/brain-body-cognition/harp-public) and dataset adapters in the [HARP repository](https://github.com/brain-body-cognition/harp). For synthetic coupled recordings with known breath timing and lung mechanics, see the sister package [`phrenic`](https://github.com/brain-body-cognition/phrenic).
