@@ -173,6 +173,7 @@ def main(argv=None):
     denoise.add_argument("--nifti-in", type=Path, help="4D target NIfTI (also supplies volume count)")
     denoise.add_argument("--nifti-out", type=Path, help="Write the denoised image to this path")
     delegated = {
+        "phase": "Recover a respiratory-band field proxy from native EPI phase",
         "ppg": "Recover respiration from a pulse waveform",
         "capno": "Measure end-tidal CO2 and expiratory plateau slopes",
         "fnirs": "Extract optical respiration or denoise long-channel haemoglobin",
